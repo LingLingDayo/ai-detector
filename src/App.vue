@@ -243,9 +243,11 @@ function handleGlobalKeydown(event: KeyboardEvent): void {
           :error-message="pelicanStore.errorMsg"
           :has-tested="pelicanStore.hasTested"
           :prompt="pelicanStore.pelicanPrompt"
-          :custom-prompt="pelicanStore.pelicanCustomPrompt"
+          :custom-presets="pelicanStore.pelicanCustomPresets"
           @update:prompt="pelicanStore.setPelicanPrompt"
           @reset-prompt="pelicanStore.resetPelicanPrompt"
+          @rename-custom-preset="pelicanStore.renamePelicanCustomPreset"
+          @delete-custom-preset="pelicanStore.deletePelicanCustomPreset"
         />
       </div>
 

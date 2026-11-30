@@ -1,28 +1,36 @@
 <script setup lang="ts">
-import { ref, computed, nextTick, watch, onMounted, onUnmounted } from "vue";
-import { Terminal, RotateCcw, Check, SquarePen, Copy, Sparkles } from "@lucide/vue";
+import { ref, computed, nextTick, watch, onMounted, onUnmounted, type ComponentPublicInstance } from "vue";
+import { Terminal, RotateCcw, Check, SquarePen, Copy, Sparkles, Pencil, Trash2 } from "@lucide/vue";
 import { useClipboard } from "../../composables/useClipboard";
+import { useConfirm } from "../../composables/useConfirm";
 import { DEFAULT_PELICAN_PROMPT } from "../../stores/pelicanTest";
-import { PELICAN_PRESETS, type PelicanPreset } from "../../data/pelicanPresets";
+import {
+  PELICAN_PRESETS,
+  type PelicanPreset,
+  type PelicanCustomPreset,
+} from "../../data/pelicanPresets";
 
 const props = withDefaults(
   defineProps<{
     prompt?: string;
-    customPrompt?: string;
+    customPresets?: PelicanCustomPreset[];
     isRunning?: boolean;
   }>(),
   {
     prompt: DEFAULT_PELICAN_PROMPT,
-    customPrompt: "",
+    customPresets: () => [],
     isRunning: false,
   }
 );
 
 const emit = defineEmits<{
   (e: "update:prompt", value: string): void;
+  (e: "rename-custom-preset", id: string, name: string): void;
+  (e: "delete-custom-preset", id: string): void;
 }>();
 
 const { copied: promptCopied, copy: copyPrompt } = useClipboard();
+const { confirm } = useConfirm();
 
 const isEditingPrompt = ref(false);
 const editingPrompt = ref("");
@@ -35,18 +43,18 @@ const isPresetDropdownOpen = ref(false);
 const isPresetDropdownDropUp = ref(false);
 const presetDropdownStyle = ref<Record<string, string>>({});
 
-const PRESET_DROPDOWN_ESTIMATED_HEIGHT = 148;
+const renamingPresetId = ref<string | null>(null);
+const renamingPresetName = ref("");
+const renameInputRef = ref<HTMLInputElement | null>(null);
+const isConfirmingDelete = ref(false);
+
+const PRESET_DROPDOWN_ESTIMATED_HEIGHT = 172;
 
 const currentPrompt = computed(() => props.prompt || DEFAULT_PELICAN_PROMPT);
-const savedCustomPrompt = computed(() => props.customPrompt.trim());
-const isCustomSelected = computed(
-  () => Boolean(savedCustomPrompt.value) && savedCustomPrompt.value === currentPrompt.value
-);
-const customPresetTitle = computed(() =>
-  savedCustomPrompt.value
-    ? `载入上次的自定义提示词：${savedCustomPrompt.value}`
-    : "暂无自定义提示词，点击后进入编辑"
-);
+
+function setRenameInputRef(el: Element | ComponentPublicInstance | null): void {
+  renameInputRef.value = el instanceof HTMLInputElement ? el : null;
+}
 
 function handleCopyPrompt(): void {
   copyPrompt(currentPrompt.value);
@@ -103,10 +111,12 @@ function updatePresetDropdownPosition(): void {
   };
 }
 
-function handleViewportChange(): void {
-  if (isPresetDropdownOpen.value) {
-    updatePresetDropdownPosition();
+function handleViewportChange(e?: Event): void {
+  if (!isPresetDropdownOpen.value) return;
+  if (e?.target instanceof Node && presetDropdownRef.value?.contains(e.target)) {
+    return;
   }
+  updatePresetDropdownPosition();
 }
 
 function togglePresetDropdown(): void {
@@ -125,11 +135,17 @@ function togglePresetDropdown(): void {
 }
 
 function closePresetDropdown(): void {
+  if (renamingPresetId.value) {
+    confirmRenameCustomPreset();
+  }
   isPresetDropdownOpen.value = false;
 }
 
 function handleSelectPreset(preset: PelicanPreset): void {
   if (props.isRunning) return;
+  if (renamingPresetId.value) {
+    confirmRenameCustomPreset();
+  }
   if (isEditingPrompt.value) {
     editingPrompt.value = preset.prompt;
   }
@@ -137,31 +153,93 @@ function handleSelectPreset(preset: PelicanPreset): void {
   closePresetDropdown();
 }
 
-function handleSelectCustomPreset(): void {
-  if (props.isRunning) return;
-  const saved = savedCustomPrompt.value;
-
-  // 没有已保存的自定义内容时直接带空文本框进入编辑模式
-  if (!saved) {
-    editingPrompt.value = "";
-    isEditingPrompt.value = true;
-    closePresetDropdown();
-    nextTick(() => promptTextareaRef.value?.focus());
-    return;
+function handleSelectCustomPreset(preset: PelicanCustomPreset): void {
+  if (props.isRunning || renamingPresetId.value === preset.id) return;
+  if (renamingPresetId.value) {
+    confirmRenameCustomPreset();
   }
-
   if (isEditingPrompt.value) {
-    editingPrompt.value = saved;
+    editingPrompt.value = preset.prompt;
   }
-  emit("update:prompt", saved);
+  emit("update:prompt", preset.prompt);
   closePresetDropdown();
 }
 
-function handleDocumentClick(e: MouseEvent): void {
-  if (!isPresetDropdownOpen.value) return;
-  if (presetWrapperRef.value && !presetWrapperRef.value.contains(e.target as Node)) {
-    closePresetDropdown();
+function startRenameCustomPreset(preset: PelicanCustomPreset): void {
+  if (props.isRunning) return;
+  renamingPresetId.value = preset.id;
+  renamingPresetName.value = preset.name;
+  nextTick(() => {
+    renameInputRef.value?.focus();
+    renameInputRef.value?.select();
+  });
+}
+
+function confirmRenameCustomPreset(): void {
+  const targetId = renamingPresetId.value;
+  if (!targetId) return;
+  const target = props.customPresets.find((item) => item.id === targetId);
+  const trimmed = renamingPresetName.value.trim();
+  if (target && trimmed && trimmed !== target.name) {
+    emit("rename-custom-preset", targetId, trimmed);
   }
+  renamingPresetId.value = null;
+  renamingPresetName.value = "";
+}
+
+function cancelRenameCustomPreset(): void {
+  renamingPresetId.value = null;
+  renamingPresetName.value = "";
+}
+
+function handleRenameEnter(e: KeyboardEvent): void {
+  if (e.isComposing) return;
+  e.preventDefault();
+  e.stopPropagation();
+  confirmRenameCustomPreset();
+}
+
+function handleRenameBlur(): void {
+  if (!renamingPresetId.value) return;
+  confirmRenameCustomPreset();
+}
+
+async function handleDeleteCustomPreset(preset: PelicanCustomPreset): Promise<void> {
+  if (props.isRunning) return;
+  if (renamingPresetId.value) {
+    confirmRenameCustomPreset();
+  }
+  isConfirmingDelete.value = true;
+  try {
+    const confirmed = await confirm({
+      type: "danger",
+      styleVariant: "spotlight",
+      title: "确认删除自定义预设？",
+      highlightTag: preset.name,
+      message: "删除后该自定义提示词将从预设列表中移除，无法恢复。",
+      confirmText: "确认删除",
+      cancelText: "取消",
+    });
+    if (confirmed) {
+      emit("delete-custom-preset", preset.id);
+      nextTick(() => {
+        if (isPresetDropdownOpen.value) {
+          updatePresetDropdownPosition();
+        }
+      });
+    }
+  } finally {
+    isConfirmingDelete.value = false;
+  }
+}
+
+function handleDocumentClick(e: MouseEvent): void {
+  if (!isPresetDropdownOpen.value || isConfirmingDelete.value) return;
+  const target = e.target as Node | null;
+  if (!target) return;
+  if (presetWrapperRef.value?.contains(target)) return;
+  if (presetDropdownRef.value?.contains(target)) return;
+  closePresetDropdown();
 }
 
 function handleDocumentPointerDown(e: PointerEvent): void {
@@ -174,7 +252,12 @@ function handleDocumentPointerDown(e: PointerEvent): void {
 }
 
 function handleDocumentKeydown(e: KeyboardEvent): void {
+  if (isConfirmingDelete.value) return;
   if (e.key === "Escape" && isPresetDropdownOpen.value) {
+    if (renamingPresetId.value) {
+      cancelRenameCustomPreset();
+      return;
+    }
     closePresetDropdown();
     return;
   }
@@ -209,6 +292,10 @@ watch(
       }
       if (isPresetDropdownOpen.value) {
         isPresetDropdownOpen.value = false;
+      }
+      if (renamingPresetId.value) {
+        renamingPresetId.value = null;
+        renamingPresetName.value = "";
       }
     }
   }
@@ -294,30 +381,67 @@ watch(
                     <span class="preset-name">{{ preset.name }}</span>
                     <Check
                       v-if="preset.prompt === currentPrompt"
-                      :size="12"
+                      :size="13"
                       class="preset-check-icon"
                       :stroke-width="2.5"
                     />
                   </button>
 
-                  <div class="preset-dropdown-divider" role="separator"></div>
-
-                  <button
-                    type="button"
-                    class="preset-dropdown-item"
-                    :class="{ 'is-selected': isCustomSelected }"
-                    :title="customPresetTitle"
+                  <div
+                    v-for="preset in customPresets"
+                    :key="preset.id"
+                    class="preset-dropdown-item is-custom"
+                    :class="{
+                      'is-selected': preset.prompt === currentPrompt,
+                      'is-renaming': renamingPresetId === preset.id,
+                    }"
+                    :title="renamingPresetId === preset.id ? undefined : preset.prompt"
                     role="menuitem"
-                    @click="handleSelectCustomPreset"
+                    @click="handleSelectCustomPreset(preset)"
                   >
-                    <span class="preset-name">自定义</span>
-                    <Check
-                      v-if="isCustomSelected"
-                      :size="12"
-                      class="preset-check-icon"
-                      :stroke-width="2.5"
+                    <input
+                      v-if="renamingPresetId === preset.id"
+                      :ref="setRenameInputRef"
+                      v-model="renamingPresetName"
+                      type="text"
+                      class="preset-rename-input"
+                      maxlength="32"
+                      placeholder="输入预设名称"
+                      @click.stop
+                      @blur="handleRenameBlur"
+                      @keydown.enter="handleRenameEnter"
+                      @keydown.esc.stop.prevent="cancelRenameCustomPreset"
                     />
-                  </button>
+                    <template v-else>
+                      <span class="preset-name">{{ preset.name }}</span>
+                      <span class="preset-item-trailing">
+                        <Check
+                          v-if="preset.prompt === currentPrompt"
+                          :size="13"
+                          class="preset-check-icon"
+                          :stroke-width="2.5"
+                        />
+                        <span class="preset-item-actions" @click.stop>
+                          <button
+                            type="button"
+                            class="preset-item-action-btn"
+                            title="重命名"
+                            @click.stop="startRenameCustomPreset(preset)"
+                          >
+                            <Pencil :size="11" />
+                          </button>
+                          <button
+                            type="button"
+                            class="preset-item-action-btn is-danger"
+                            title="删除"
+                            @click.stop="handleDeleteCustomPreset(preset)"
+                          >
+                            <Trash2 :size="11" />
+                          </button>
+                        </span>
+                      </span>
+                    </template>
+                  </div>
                 </div>
               </Transition>
             </Teleport>
@@ -491,8 +615,10 @@ watch(
   position: fixed;
   top: 0;
   right: 0;
-  min-width: 120px;
-  width: max-content;
+  width: 172px;
+  max-height: 172px;
+  overflow-y: auto;
+  overflow-x: hidden;
   background: var(--bg-popover);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm, 6px);
@@ -505,20 +631,29 @@ watch(
   flex-direction: column;
   gap: 1px;
   box-sizing: border-box;
-}
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
 
-.preset-dropdown-divider {
-  height: 1px;
-  flex-shrink: 0;
-  margin: 3px 5px;
-  background: var(--border-subtle);
+  &::-webkit-scrollbar {
+    width: 4px;
+  }
+
+  &::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 4px;
+
+    &:hover {
+      background: var(--scrollbar-thumb-hover);
+    }
+  }
 }
 
 .preset-dropdown-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  flex-shrink: 0;
+  gap: 6px;
   height: 25px;
   padding: 0 7px;
   background: transparent;
@@ -532,14 +667,102 @@ watch(
   white-space: nowrap;
   transition: all var(--transition-fast);
   font-family: inherit;
+  box-sizing: border-box;
 
   .preset-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     line-height: 1;
   }
 
-  .preset-check-icon {
-    color: #10b981;
+  .preset-item-trailing {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
     flex-shrink: 0;
+  }
+
+  .preset-check-icon {
+    color: var(--success);
+    display: block;
+    flex-shrink: 0;
+  }
+
+  .preset-item-actions {
+    display: none;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .preset-item-action-btn {
+    width: 19px;
+    height: 19px;
+    padding: 0;
+    line-height: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    border-radius: 3px;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: background var(--transition-fast), color var(--transition-fast);
+
+    :deep(svg) {
+      display: block;
+      flex-shrink: 0;
+    }
+
+    &:hover {
+      background: var(--overlay-strong);
+      color: var(--text-primary);
+    }
+
+    &.is-danger:hover {
+      background: var(--danger-bg);
+      color: var(--danger);
+    }
+  }
+
+  &.is-custom:hover,
+  &.is-custom:focus-within {
+    .preset-check-icon {
+      display: none;
+    }
+
+    .preset-item-actions {
+      display: inline-flex;
+    }
+  }
+
+  &.is-renaming {
+    padding: 0 4px;
+    background: rgba(var(--accent-rgb), 0.1);
+    cursor: default;
+
+    &:hover {
+      background: rgba(var(--accent-rgb), 0.1);
+    }
+  }
+
+  .preset-rename-input {
+    width: 100%;
+    height: 21px;
+    padding: 0 5px;
+    box-sizing: border-box;
+    background: var(--bg-elevated-strong);
+    border: 1px solid var(--accent-primary);
+    border-radius: 3px;
+    color: var(--text-primary);
+    font-size: 11px;
+    line-height: 19px;
+    font-family: inherit;
+    outline: none;
+    box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.16);
   }
 
   &:hover {
