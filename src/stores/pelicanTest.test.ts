@@ -4,6 +4,7 @@ import { nextTick } from "vue";
 import {
   PELICAN_PROMPT_STORAGE_KEY,
   PELICAN_CUSTOM_PROMPT_STORAGE_KEY,
+  PELICAN_CUSTOM_PRESETS_STORAGE_KEY,
 } from "../constants";
 import { PELICAN_PRESETS } from "../data/pelicanPresets";
 import {
@@ -37,6 +38,8 @@ afterEach(() => {
 });
 
 const CUSTOM_PROMPT = "Generate an SVG of a pelican riding a skateboard.";
+const CUSTOM_PROMPT_2 = "Generate an SVG of a pelican surfing.";
+const CUSTOM_PROMPT_3 = "Generate an SVG of a pelican flying a kite.";
 
 function newStore() {
   setActivePinia(createPinia());
@@ -44,61 +47,151 @@ function newStore() {
 }
 
 describe("鹈鹕测试自定义提示词预设测试套件", () => {
-  it("默认提示词属于预设时，自定义项初始为空", () => {
+  it("默认提示词属于内置预设时，自定义列表初始为空", () => {
     storage.clear();
     const store = newStore();
-    expect(store.pelicanCustomPrompt).toBe("");
+    expect(store.pelicanCustomPresets).toEqual([]);
   });
 
-  it("保存与任何预设都不一致的提示词时写入自定义项", () => {
+  it("依次保存多个不同自定义提示词时，按「自定义」「自定义2」「自定义3」追加并持久化", () => {
     storage.clear();
     const store = newStore();
+
     store.setPelicanPrompt(CUSTOM_PROMPT);
+    store.setPelicanPrompt(CUSTOM_PROMPT_2);
+    store.setPelicanPrompt(CUSTOM_PROMPT_3);
 
-    expect(store.pelicanCustomPrompt).toBe(CUSTOM_PROMPT);
-    expect(storage.get(PELICAN_CUSTOM_PROMPT_STORAGE_KEY)).toBe(CUSTOM_PROMPT);
+    expect(store.pelicanCustomPresets.map((item) => item.name)).toEqual([
+      "自定义",
+      "自定义2",
+      "自定义3",
+    ]);
+    expect(store.pelicanCustomPresets.map((item) => item.prompt)).toEqual([
+      CUSTOM_PROMPT,
+      CUSTOM_PROMPT_2,
+      CUSTOM_PROMPT_3,
+    ]);
+
+    const storedRaw = storage.get(PELICAN_CUSTOM_PRESETS_STORAGE_KEY);
+    expect(storedRaw).toBeDefined();
+    expect(JSON.parse(storedRaw!)).toHaveLength(3);
   });
 
-  it("保存预设提示词不会覆盖已有的自定义内容", () => {
+  it("保存内置预设或已存在的自定义提示词不会重复添加或覆盖", () => {
     storage.clear();
     const store = newStore();
+
     store.setPelicanPrompt(CUSTOM_PROMPT);
     store.setPelicanPrompt(PELICAN_PRESETS[1].prompt);
+    store.setPelicanPrompt(CUSTOM_PROMPT);
 
-    expect(store.pelicanPrompt).toBe(PELICAN_PRESETS[1].prompt);
-    expect(store.pelicanCustomPrompt).toBe(CUSTOM_PROMPT);
+    expect(store.pelicanPrompt).toBe(CUSTOM_PROMPT);
+    expect(store.pelicanCustomPresets).toHaveLength(1);
+    expect(store.pelicanCustomPresets[0].name).toBe("自定义");
+    expect(store.pelicanCustomPresets[0].prompt).toBe(CUSTOM_PROMPT);
   });
 
-  it("自定义内容在重新加载后仍可复用", () => {
+  it("自定义预设列表与重命名在重新加载后仍可保留", () => {
     storage.clear();
     const first = newStore();
     first.setPelicanPrompt(CUSTOM_PROMPT);
+    first.setPelicanPrompt(CUSTOM_PROMPT_2);
+    const id = first.pelicanCustomPresets[0].id;
+    first.renamePelicanCustomPreset(id, "滑板鹈鹕");
     first.setPelicanPrompt(DEFAULT_PELICAN_PROMPT);
 
     const reloaded = newStore();
-    expect(reloaded.pelicanCustomPrompt).toBe(CUSTOM_PROMPT);
-    reloaded.applyHistoryItem({
-      id: "hist_1",
-      createdAt: Date.now(),
-      baseUrl: "https://api.test.com",
-      apiKey: "sk-***",
-      modelName: "test-model",
-      reasoningEffort: "high",
-      contentType: "svg",
-      content: "<svg></svg>",
-      prompt: reloaded.pelicanCustomPrompt,
-    });
-    expect(reloaded.pelicanPrompt).toBe(CUSTOM_PROMPT);
+    expect(reloaded.pelicanCustomPresets).toHaveLength(2);
+    expect(reloaded.pelicanCustomPresets[0].name).toBe("滑板鹈鹕");
+    expect(reloaded.pelicanCustomPresets[0].prompt).toBe(CUSTOM_PROMPT);
+    expect(reloaded.pelicanCustomPresets[1].name).toBe("自定义2");
+    expect(reloaded.pelicanCustomPresets[1].prompt).toBe(CUSTOM_PROMPT_2);
   });
 
-  it("旧版仅持久化了非预设提示词时初始化为其自定义内容", () => {
+  it("旧版单条 PELICAN_CUSTOM_PROMPT_STORAGE_KEY 自动迁移为「自定义」条目", () => {
+    storage.clear();
+    storage.set(PELICAN_CUSTOM_PROMPT_STORAGE_KEY, CUSTOM_PROMPT);
+    const store = newStore();
+    expect(store.pelicanCustomPresets).toHaveLength(1);
+    expect(store.pelicanCustomPresets[0].name).toBe("自定义");
+    expect(store.pelicanCustomPresets[0].prompt).toBe(CUSTOM_PROMPT);
+  });
+
+  it("更旧版仅持久化了非预设 PELICAN_PROMPT_STORAGE_KEY 时迁移为「自定义」条目", () => {
     storage.clear();
     storage.set(PELICAN_PROMPT_STORAGE_KEY, CUSTOM_PROMPT);
     const store = newStore();
-    expect(store.pelicanCustomPrompt).toBe(CUSTOM_PROMPT);
+    expect(store.pelicanCustomPresets).toHaveLength(1);
+    expect(store.pelicanCustomPresets[0].name).toBe("自定义");
+    expect(store.pelicanCustomPresets[0].prompt).toBe(CUSTOM_PROMPT);
   });
 
-  it("回填历史自定义提示词不会覆盖当前自定义提示词且不持久化", () => {
+  it("重命名自定义预设会持久化，空白名称与内置预设 ID 均被拒绝", () => {
+    storage.clear();
+    const store = newStore();
+    store.setPelicanPrompt(CUSTOM_PROMPT);
+    const id = store.pelicanCustomPresets[0].id;
+
+    expect(store.renamePelicanCustomPreset(id, "   ")).toBe(false);
+    expect(store.renamePelicanCustomPreset(PELICAN_PRESETS[0].id, "改名内置")).toBe(false);
+    expect(store.renamePelicanCustomPreset(id, "  滑板模式  ")).toBe(true);
+    expect(store.pelicanCustomPresets[0].name).toBe("滑板模式");
+
+    const reloaded = newStore();
+    expect(reloaded.pelicanCustomPresets[0].name).toBe("滑板模式");
+  });
+
+  it("删除自定义预设：内置 ID 被拒绝，全部删空后重载不复活旧键，再新建重新从「自定义」开始", () => {
+    storage.clear();
+    storage.set(PELICAN_CUSTOM_PROMPT_STORAGE_KEY, CUSTOM_PROMPT);
+    const store = newStore();
+    expect(store.pelicanCustomPresets).toHaveLength(1);
+
+    // 默认 5 个内置模板不可删除
+    for (const builtIn of PELICAN_PRESETS) {
+      expect(store.deletePelicanCustomPreset(builtIn.id)).toBe(false);
+    }
+
+    const customId = store.pelicanCustomPresets[0].id;
+    expect(store.deletePelicanCustomPreset(customId)).toBe(true);
+    expect(store.pelicanCustomPresets).toEqual([]);
+    expect(storage.get(PELICAN_CUSTOM_PRESETS_STORAGE_KEY)).toBe("[]");
+    expect(storage.get(PELICAN_CUSTOM_PROMPT_STORAGE_KEY)).toBeUndefined();
+
+    // 重载后应保持为空，不会复活旧键
+    const reloaded = newStore();
+    expect(reloaded.pelicanCustomPresets).toEqual([]);
+
+    // 删空后再新建，没有任何自定义项时命名为「自定义」
+    reloaded.setPelicanPrompt(CUSTOM_PROMPT_2);
+    expect(reloaded.pelicanCustomPresets).toHaveLength(1);
+    expect(reloaded.pelicanCustomPresets[0].name).toBe("自定义");
+  });
+
+  it("删除中间项或存在自定义2时自动编号避开冲突", () => {
+    storage.clear();
+    const store = newStore();
+    store.setPelicanPrompt(CUSTOM_PROMPT);
+    store.setPelicanPrompt(CUSTOM_PROMPT_2);
+    store.setPelicanPrompt(CUSTOM_PROMPT_3);
+
+    // 删除 自定义2
+    const secondId = store.pelicanCustomPresets[1].id;
+    expect(store.deletePelicanCustomPreset(secondId)).toBe(true);
+    expect(store.pelicanCustomPresets.map((item) => item.name)).toEqual(["自定义", "自定义3"]);
+
+    // 新建时优先补齐 自定义2，再新建则跳过 自定义3 生成 自定义4
+    store.setPelicanPrompt("Generate an SVG of a pelican riding a unicycle.");
+    store.setPelicanPrompt("Generate an SVG of a pelican riding a scooter.");
+    expect(store.pelicanCustomPresets.map((item) => item.name)).toEqual([
+      "自定义",
+      "自定义3",
+      "自定义2",
+      "自定义4",
+    ]);
+  });
+
+  it("回填历史自定义提示词不会新增或覆盖自定义列表且不持久化", () => {
     storage.clear();
     const store = newStore();
     store.setPelicanPrompt(CUSTOM_PROMPT);
@@ -117,16 +210,16 @@ describe("鹈鹕测试自定义提示词预设测试套件", () => {
     });
 
     expect(store.pelicanPrompt).toBe(historyPrompt);
-    expect(store.pelicanCustomPrompt).toBe(CUSTOM_PROMPT);
-    expect(storage.get(PELICAN_CUSTOM_PROMPT_STORAGE_KEY)).toBe(CUSTOM_PROMPT);
+    expect(store.pelicanCustomPresets).toHaveLength(1);
+    expect(store.pelicanCustomPresets[0].prompt).toBe(CUSTOM_PROMPT);
     expect(storage.get(PELICAN_PROMPT_STORAGE_KEY)).toBe(CUSTOM_PROMPT);
 
     const reloaded = newStore();
     expect(reloaded.pelicanPrompt).toBe(CUSTOM_PROMPT);
-    expect(reloaded.pelicanCustomPrompt).toBe(CUSTOM_PROMPT);
+    expect(reloaded.pelicanCustomPresets).toHaveLength(1);
   });
 
-  it("当前无自定义提示词时回填历史非预设提示词不会写入自定义项或持久化", () => {
+  it("当前无自定义提示词时回填历史非预设提示词不会写入自定义列表或持久化", () => {
     storage.clear();
     const store = newStore();
     const historyPrompt = "Generate an SVG of a pelican surfing.";
@@ -144,12 +237,12 @@ describe("鹈鹕测试自定义提示词预设测试套件", () => {
     });
 
     expect(store.pelicanPrompt).toBe(historyPrompt);
-    expect(store.pelicanCustomPrompt).toBe("");
-    expect(storage.get(PELICAN_CUSTOM_PROMPT_STORAGE_KEY)).toBeUndefined();
+    expect(store.pelicanCustomPresets).toEqual([]);
+    expect(storage.get(PELICAN_CUSTOM_PRESETS_STORAGE_KEY)).toBeUndefined();
     expect(storage.get(PELICAN_PROMPT_STORAGE_KEY)).toBeUndefined();
   });
 
-  it("回填历史提示词后开始生成会使用该临时提示词且不覆盖自定义项", async () => {
+  it("回填历史提示词后开始生成会使用该临时提示词且不覆盖自定义列表", async () => {
     storage.clear();
     const store = newStore();
     store.setPelicanPrompt(CUSTOM_PROMPT);
@@ -187,8 +280,8 @@ describe("鹈鹕测试自定义提示词预设测试套件", () => {
         prompt: historyPrompt,
       })
     );
-    expect(store.pelicanCustomPrompt).toBe(CUSTOM_PROMPT);
-    expect(storage.get(PELICAN_CUSTOM_PROMPT_STORAGE_KEY)).toBe(CUSTOM_PROMPT);
+    expect(store.pelicanCustomPresets).toHaveLength(1);
+    expect(store.pelicanCustomPresets[0].prompt).toBe(CUSTOM_PROMPT);
     expect(storage.get(PELICAN_PROMPT_STORAGE_KEY)).toBe(CUSTOM_PROMPT);
   });
 });

@@ -11,6 +11,7 @@ export const CONFIG_ROOT_ORDER_STORAGE_KEY = "modeltrace_config_root_order";
 export const ACTIVE_CONFIG_ID_KEY = "modeltrace_active_config_id";
 export const PELICAN_PROMPT_STORAGE_KEY = "modeltrace_pelican_prompt";
 export const PELICAN_CUSTOM_PROMPT_STORAGE_KEY = "modeltrace_pelican_custom_prompt";
+export const PELICAN_CUSTOM_PRESETS_STORAGE_KEY = "modeltrace_pelican_custom_presets";
 export const PELICAN_HISTORY_STORAGE_KEY = "modeltrace_pelican_history";
 export const PROBE_HISTORY_STORAGE_KEY = "modeltrace_probe_history";
 export const CANDY_HISTORY_STORAGE_KEY = "modeltrace_candy_history";
