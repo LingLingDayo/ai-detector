@@ -3,7 +3,7 @@ import type {
   DataSnapshot,
   HistoryCategoryKey,
 } from "../../services/dataTransfer";
-import type { ConfigGroup, ConfigItem } from "../../types";
+import type { ConfigGroup, ConfigItem, ConfigRootEntry } from "../../types";
 
 export interface ExportSelectionStats {
   configCount: number;
@@ -134,12 +134,27 @@ export function collectOverwriteTargets(selection: DataSelectionScope): string[]
 export function extractSelectedConfigs(
   data: DataSnapshot,
   selection: DataSelectionScope
-): { groups: ConfigGroup[]; items: ConfigItem[] } {
+): { groups: ConfigGroup[]; items: ConfigItem[]; rootOrder?: ConfigRootEntry[] } {
   const items = data.configList.filter((item) => selection.selectedConfigIds.has(item.id));
   const groupIds = new Set(selection.selectedGroupIds);
   for (const item of items) {
     if (item.groupId) groupIds.add(item.groupId);
   }
   const groups = data.configGroups.filter((grp) => groupIds.has(grp.id));
-  return { groups, items };
+  const selectedGroupIds = new Set(groups.map((g) => g.id));
+  const selectedUngroupedIds = new Set(
+    items
+      .filter((item) => !item.groupId || !selectedGroupIds.has(item.groupId))
+      .map((item) => item.id)
+  );
+  const rootOrder = (data.configRootOrder ?? []).filter((entry) =>
+    entry.type === "group"
+      ? selectedGroupIds.has(entry.id)
+      : selectedUngroupedIds.has(entry.id)
+  );
+  return {
+    groups,
+    items,
+    ...(rootOrder.length > 0 ? { rootOrder } : {}),
+  };
 }

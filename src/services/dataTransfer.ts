@@ -4,10 +4,12 @@ import type {
   CandyHistoryItem,
   ConfigGroup,
   ConfigItem,
+  ConfigRootEntry,
   ConnectionHistoryItem,
   PelicanHistoryItem,
   ProbeHistoryItem,
 } from "../types";
+import { parseStoredRootOrder } from "../utils/configOrder";
 import {
   decryptVaultPayload,
   encryptVaultPayload,
@@ -25,6 +27,7 @@ export type HistoryCategoryKey = "probe" | "pelican" | "candy" | "connection";
 export interface DataSnapshot {
   configGroups: ConfigGroup[];
   configList: ConfigItem[];
+  configRootOrder?: ConfigRootEntry[];
   probeHistory: ProbeHistoryItem[];
   pelicanHistory: PelicanHistoryItem[];
   candyHistory: CandyHistoryItem[];
@@ -59,6 +62,7 @@ export interface ExportBundleV1 {
     configs?: {
       groups: ConfigGroup[];
       items: ConfigItem[];
+      rootOrder?: ConfigRootEntry[];
     };
     histories?: {
       probe?: ProbeHistoryItem[];
@@ -203,6 +207,17 @@ export async function buildExportPayload(
   const exportedGroups = snapshot.configGroups.filter((grp) =>
     requiredGroupIds.has(grp.id)
   );
+  const exportedGroupIds = new Set(exportedGroups.map((g) => g.id));
+  const exportedUngroupedIds = new Set(
+    exportedItems
+      .filter((item) => !item.groupId || !exportedGroupIds.has(item.groupId))
+      .map((item) => item.id)
+  );
+  const exportedRootOrder = (snapshot.configRootOrder ?? []).filter((entry) =>
+    entry.type === "group"
+      ? exportedGroupIds.has(entry.id)
+      : exportedUngroupedIds.has(entry.id)
+  );
 
   const probe = selection.selectedHistoryTypes.has("probe")
     ? snapshot.probeHistory
@@ -239,6 +254,7 @@ export async function buildExportPayload(
     bundle.sections.configs = {
       groups: exportedGroups,
       items: exportedItems,
+      ...(exportedRootOrder.length > 0 ? { rootOrder: exportedRootOrder } : {}),
     };
   }
 
@@ -473,6 +489,7 @@ export async function parseImportPayload(
           )
       )
     : [];
+  const configRootOrder = parseStoredRootOrder(rawConfigs?.rootOrder);
 
   const rawHistories = bundle.sections.histories;
   const probeHistory: ProbeHistoryItem[] = Array.isArray(rawHistories?.probe)
@@ -562,6 +579,7 @@ export async function parseImportPayload(
     data: {
       configGroups,
       configList,
+      ...(configRootOrder.length > 0 ? { configRootOrder } : {}),
       probeHistory,
       pelicanHistory,
       candyHistory,

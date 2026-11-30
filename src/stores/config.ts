@@ -4,10 +4,17 @@ import {
   STORAGE_KEY,
   CONFIG_LIST_STORAGE_KEY,
   CONFIG_GROUPS_STORAGE_KEY,
+  CONFIG_ROOT_ORDER_STORAGE_KEY,
   ACTIVE_CONFIG_ID_KEY,
   resolveValidReasoningEffort,
 } from "../constants";
-import type { ActiveTestMode, ClientConfig, ConfigGroup, ConfigItem } from "../types";
+import type {
+  ActiveTestMode,
+  ClientConfig,
+  ConfigGroup,
+  ConfigItem,
+  ConfigRootEntry,
+} from "../types";
 import { useConfirm } from "../composables/useConfirm";
 import {
   generateConfigId,
@@ -16,6 +23,12 @@ import {
   isSameConfigIdentity,
   isConfigEqual,
 } from "../utils/configHelpers";
+import {
+  normalizeConfigRootOrder,
+  parseStoredRootOrder,
+  syncGroupsWithRootOrder,
+  syncUngroupedItemsWithRootOrder,
+} from "../utils/configOrder";
 
 import { useProbeTestStore } from "./probeTest";
 import { usePelicanTestStore } from "./pelicanTest";
@@ -144,6 +157,7 @@ export const useConfigStore = defineStore("config", () => {
 
   const configList = ref<ConfigItem[]>([]);
   const configGroups = ref<ConfigGroup[]>([]);
+  const configRootOrder = ref<ConfigRootEntry[]>([]);
   const activeConfigId = ref<string | null>(null);
   const lastActiveConfigId = ref<string | null>(null);
 
@@ -288,9 +302,21 @@ export const useConfigStore = defineStore("config", () => {
     editingConfigItem.value = null;
   }
 
+  function saveConfigRootOrderToStorage(): void {
+    try {
+      localStorage.setItem(
+        CONFIG_ROOT_ORDER_STORAGE_KEY,
+        JSON.stringify(configRootOrder.value)
+      );
+    } catch (err) {
+      console.warn("保存配置根级排序到本地存储失败:", err);
+    }
+  }
+
   function saveConfigGroupsToStorage(): void {
     try {
       localStorage.setItem(CONFIG_GROUPS_STORAGE_KEY, JSON.stringify(configGroups.value));
+      saveConfigRootOrderToStorage();
     } catch (err) {
       console.warn("保存配置分组到本地存储失败:", err);
     }
@@ -406,8 +432,10 @@ export const useConfigStore = defineStore("config", () => {
       // 编辑已有项
       const index = configList.value.findIndex((item) => item.id === id);
       if (index !== -1) {
+        const previousItem = configList.value[index];
+        const previousGroupId = previousItem.groupId;
         const updatedItem: ConfigItem = {
-          ...configList.value[index],
+          ...previousItem,
           ...sanitizedData,
           updatedAt: now,
         };
@@ -415,6 +443,30 @@ export const useConfigStore = defineStore("config", () => {
           delete updatedItem.groupId;
         }
         configList.value.splice(index, 1, updatedItem);
+
+        const baseOrder = normalizeConfigRootOrder(
+          configList.value,
+          configGroups.value,
+          configRootOrder.value
+        );
+        if (previousGroupId && !updatedItem.groupId) {
+          // 从分组变为未分组时，插到原分组后面（找不到则追加到末尾）
+          const withoutItem = baseOrder.filter(
+            (e) => !(e.type === "item" && e.id === updatedItem.id)
+          );
+          const groupIdx = withoutItem.findIndex(
+            (e) => e.type === "group" && e.id === previousGroupId
+          );
+          if (groupIdx !== -1) {
+            withoutItem.splice(groupIdx + 1, 0, { type: "item", id: updatedItem.id });
+            configRootOrder.value = withoutItem;
+          } else {
+            configRootOrder.value = [...withoutItem, { type: "item", id: updatedItem.id }];
+          }
+        } else {
+          configRootOrder.value = baseOrder;
+        }
+
         if (activeConfigId.value === id || applyImmediately) {
           applyConfig(updatedItem);
         }
@@ -429,6 +481,18 @@ export const useConfigStore = defineStore("config", () => {
         updatedAt: now,
       };
       configList.value.push(newItem);
+      const baseOrder = normalizeConfigRootOrder(
+        configList.value,
+        configGroups.value,
+        configRootOrder.value
+      );
+      configRootOrder.value = !newItem.groupId
+        ? [
+            ...baseOrder.filter((e) => !(e.type === "item" && e.id === newId)),
+            { type: "item", id: newId },
+          ]
+        : baseOrder;
+
       if (applyImmediately) {
         applyConfig(newItem);
       } else if (configEditModalMode.value === "save-current") {
@@ -457,12 +521,78 @@ export const useConfigStore = defineStore("config", () => {
     }
 
     configList.value = configList.value.filter((item) => item.id !== id);
+    configRootOrder.value = normalizeConfigRootOrder(
+      configList.value,
+      configGroups.value,
+      configRootOrder.value
+    );
     if (activeConfigId.value === id) {
       activeConfigId.value = null;
     }
     if (lastActiveConfigId.value === id) {
       lastActiveConfigId.value = null;
     }
+    saveConfigListToStorage();
+    return true;
+  }
+
+  function moveConfigRootEntry(
+    source: ConfigRootEntry,
+    target: ConfigRootEntry,
+    position: "before" | "after" = "before"
+  ): boolean {
+    if (!source?.id || !target?.id) return false;
+    if (source.type === target.type && source.id === target.id) return false;
+
+    const validGroupIds = new Set(configGroups.value.map((g) => g.id));
+    if (source.type === "group") {
+      if (!validGroupIds.has(source.id)) return false;
+    } else {
+      if (!configList.value.some((c) => c.id === source.id)) return false;
+    }
+
+    const baseOrder = normalizeConfigRootOrder(
+      configList.value,
+      configGroups.value,
+      configRootOrder.value
+    );
+    const targetExists = baseOrder.some(
+      (entry) => entry.type === target.type && entry.id === target.id
+    );
+    if (!targetExists) return false;
+
+    const nextOrder = baseOrder.filter(
+      (entry) => !(entry.type === source.type && entry.id === source.id)
+    );
+    const targetIdx = nextOrder.findIndex(
+      (entry) => entry.type === target.type && entry.id === target.id
+    );
+    if (targetIdx === -1) return false;
+
+    const insertIdx = position === "before" ? targetIdx : targetIdx + 1;
+    nextOrder.splice(insertIdx, 0, { type: source.type, id: source.id });
+
+    if (source.type === "item") {
+      const nextItems = configList.value.map((item) => {
+        if (item.id !== source.id || !item.groupId) return item;
+        const cleaned: ConfigItem = { ...item, updatedAt: Date.now() };
+        delete cleaned.groupId;
+        return cleaned;
+      });
+      configList.value = syncUngroupedItemsWithRootOrder(
+        nextItems,
+        configGroups.value,
+        nextOrder
+      );
+    } else {
+      configGroups.value = syncGroupsWithRootOrder(configGroups.value, nextOrder);
+    }
+
+    configRootOrder.value = normalizeConfigRootOrder(
+      configList.value,
+      configGroups.value,
+      nextOrder
+    );
     saveConfigListToStorage();
     return true;
   }
@@ -477,15 +607,25 @@ export const useConfigStore = defineStore("config", () => {
     const targetIdx = configList.value.findIndex((c) => c.id === targetId);
     if (sourceIdx === -1 || targetIdx === -1) return;
 
-    const targetGroupId = configList.value[targetIdx].groupId || undefined;
+    const validGroupIds = new Set(configGroups.value.map((g) => g.id));
+    const rawTargetGroupId = configList.value[targetIdx].groupId;
+    const targetGroupId =
+      rawTargetGroupId && validGroupIds.has(rawTargetGroupId)
+        ? rawTargetGroupId
+        : undefined;
+
+    if (!targetGroupId) {
+      moveConfigRootEntry(
+        { type: "item", id: sourceId },
+        { type: "item", id: targetId },
+        position
+      );
+      return;
+    }
+
     const nextList = [...configList.value];
     const [rawMovedItem] = nextList.splice(sourceIdx, 1);
-    const movedItem: ConfigItem = { ...rawMovedItem };
-    if (targetGroupId) {
-      movedItem.groupId = targetGroupId;
-    } else {
-      delete movedItem.groupId;
-    }
+    const movedItem: ConfigItem = { ...rawMovedItem, groupId: targetGroupId };
 
     const newTargetIdx = nextList.findIndex((c) => c.id === targetId);
     if (newTargetIdx === -1) return;
@@ -494,6 +634,11 @@ export const useConfigStore = defineStore("config", () => {
     nextList.splice(insertIdx, 0, movedItem);
 
     configList.value = nextList;
+    configRootOrder.value = normalizeConfigRootOrder(
+      configList.value,
+      configGroups.value,
+      configRootOrder.value
+    );
     saveConfigListToStorage();
   }
 
@@ -520,6 +665,27 @@ export const useConfigStore = defineStore("config", () => {
     };
 
     configList.value.splice(index + 1, 0, duplicatedItem);
+    const validGroupIds = new Set(configGroups.value.map((g) => g.id));
+    const isUngrouped = !duplicatedItem.groupId || !validGroupIds.has(duplicatedItem.groupId);
+    if (isUngrouped) {
+      const baseOrder = normalizeConfigRootOrder(
+        configList.value,
+        configGroups.value,
+        configRootOrder.value
+      ).filter((e) => !(e.type === "item" && e.id === duplicatedItem.id));
+      const sourceOrderIdx = baseOrder.findIndex(
+        (e) => e.type === "item" && e.id === source.id
+      );
+      if (sourceOrderIdx !== -1) {
+        baseOrder.splice(sourceOrderIdx + 1, 0, {
+          type: "item",
+          id: duplicatedItem.id,
+        });
+      } else {
+        baseOrder.push({ type: "item", id: duplicatedItem.id });
+      }
+      configRootOrder.value = baseOrder;
+    }
     saveConfigListToStorage();
     return duplicatedItem;
   }
@@ -536,7 +702,27 @@ export const useConfigStore = defineStore("config", () => {
       createdAt: now,
       updatedAt: now,
     };
+    const baseOrder = normalizeConfigRootOrder(
+      configList.value,
+      configGroups.value,
+      configRootOrder.value
+    );
     configGroups.value.push(newGroup);
+
+    let lastGroupIdx = -1;
+    for (let i = baseOrder.length - 1; i >= 0; i -= 1) {
+      if (baseOrder[i].type === "group") {
+        lastGroupIdx = i;
+        break;
+      }
+    }
+    const nextOrder = [...baseOrder];
+    nextOrder.splice(lastGroupIdx === -1 ? 0 : lastGroupIdx + 1, 0, {
+      type: "group",
+      id: newGroup.id,
+    });
+    configRootOrder.value = nextOrder;
+
     saveConfigGroupsToStorage();
     return newGroup;
   }
@@ -603,6 +789,7 @@ export const useConfigStore = defineStore("config", () => {
       if (!groupExists) return false;
     }
 
+    const previousGroupId = configList.value[index].groupId;
     const updatedItem: ConfigItem = {
       ...configList.value[index],
       updatedAt: Date.now(),
@@ -614,6 +801,19 @@ export const useConfigStore = defineStore("config", () => {
     }
 
     configList.value.splice(index, 1, updatedItem);
+    const baseOrder = normalizeConfigRootOrder(
+      configList.value,
+      configGroups.value,
+      configRootOrder.value
+    );
+    if (!groupId && previousGroupId) {
+      configRootOrder.value = [
+        ...baseOrder.filter((e) => !(e.type === "item" && e.id === configId)),
+        { type: "item", id: configId },
+      ];
+    } else {
+      configRootOrder.value = baseOrder;
+    }
     saveConfigListToStorage();
     return true;
   }
@@ -623,22 +823,11 @@ export const useConfigStore = defineStore("config", () => {
     targetGroupId: string,
     position: "before" | "after" = "before"
   ): boolean {
-    if (!sourceGroupId || !targetGroupId || sourceGroupId === targetGroupId) return false;
-    const sourceIdx = configGroups.value.findIndex((g) => g.id === sourceGroupId);
-    const targetIdx = configGroups.value.findIndex((g) => g.id === targetGroupId);
-    if (sourceIdx === -1 || targetIdx === -1) return false;
-
-    const nextGroups = [...configGroups.value];
-    const [movedGroup] = nextGroups.splice(sourceIdx, 1);
-    const newTargetIdx = nextGroups.findIndex((g) => g.id === targetGroupId);
-    if (newTargetIdx === -1) return false;
-
-    const insertIdx = position === "before" ? newTargetIdx : newTargetIdx + 1;
-    nextGroups.splice(insertIdx, 0, movedGroup);
-
-    configGroups.value = nextGroups;
-    saveConfigGroupsToStorage();
-    return true;
+    return moveConfigRootEntry(
+      { type: "group", id: sourceGroupId },
+      { type: "group", id: targetGroupId },
+      position
+    );
   }
 
   async function deleteConfigGroup(groupId: string): Promise<boolean> {
@@ -668,6 +857,11 @@ export const useConfigStore = defineStore("config", () => {
     const removedIds = new Set(groupItems.map((item) => item.id));
     configGroups.value = configGroups.value.filter((g) => g.id !== groupId);
     configList.value = configList.value.filter((item) => item.groupId !== groupId);
+    configRootOrder.value = normalizeConfigRootOrder(
+      configList.value,
+      configGroups.value,
+      configRootOrder.value
+    );
 
     if (activeConfigId.value && removedIds.has(activeConfigId.value)) {
       activeConfigId.value = null;
@@ -695,12 +889,13 @@ export const useConfigStore = defineStore("config", () => {
   }
 
   function importConfigs(
-    payload: { groups: ConfigGroup[]; items: ConfigItem[] },
+    payload: { groups: ConfigGroup[]; items: ConfigItem[]; rootOrder?: ConfigRootEntry[] },
     mode: "merge" | "overwrite"
   ): { addedGroups: number; addedItems: number; skippedItems: number } {
     const now = Date.now();
     const incomingGroups = Array.isArray(payload.groups) ? payload.groups : [];
     const incomingItems = Array.isArray(payload.items) ? payload.items : [];
+    const incomingRootOrder = parseStoredRootOrder(payload.rootOrder);
 
     let addedGroups = 0;
     let addedItems = 0;
@@ -727,13 +922,18 @@ export const useConfigStore = defineStore("config", () => {
       const validGroupIds = new Set(nextGroups.map((g) => g.id));
       const nextItems: ConfigItem[] = [];
       const usedItemIds = new Set<string>();
+      const itemIdMap = new Map<string, string>();
       for (const item of incomingItems) {
         if (!item || typeof item.baseUrl !== "string" || typeof item.apiKey !== "string") continue;
-        let id = typeof item.id === "string" && item.id.trim() ? item.id.trim() : generateConfigId();
+        const rawItemId = typeof item.id === "string" && item.id.trim() ? item.id.trim() : "";
+        let id = rawItemId || generateConfigId();
         if (usedItemIds.has(id)) {
           id = generateConfigId();
         }
         usedItemIds.add(id);
+        if (rawItemId) {
+          itemIdMap.set(rawItemId, id);
+        }
         const mappedGroupId =
           item.groupId && validGroupIds.has(item.groupId) ? item.groupId : undefined;
         const sanitized: ConfigItem = {
@@ -754,8 +954,20 @@ export const useConfigStore = defineStore("config", () => {
         addedItems += 1;
       }
 
+      const mappedRootOrder: ConfigRootEntry[] = incomingRootOrder.map((entry) => {
+        if (entry.type === "group") {
+          return { type: "group", id: groupIdMap.get(entry.id) ?? entry.id };
+        }
+        return { type: "item", id: itemIdMap.get(entry.id) ?? entry.id };
+      });
+
       configGroups.value = nextGroups;
       configList.value = nextItems;
+      configRootOrder.value = normalizeConfigRootOrder(
+        nextItems,
+        nextGroups,
+        mappedRootOrder
+      );
       if (activeConfigId.value && !nextItems.some((item) => item.id === activeConfigId.value)) {
         activeConfigId.value = null;
       }
@@ -771,6 +983,7 @@ export const useConfigStore = defineStore("config", () => {
 
     const nextGroups = [...configGroups.value];
     const groupIdMap = new Map<string, string>();
+    const addedGroupIds = new Set<string>();
     for (const grp of incomingGroups) {
       if (!grp || typeof grp.name !== "string" || !grp.name.trim()) continue;
       const trimmedName = grp.name.trim();
@@ -794,22 +1007,26 @@ export const useConfigStore = defineStore("config", () => {
         createdAt: typeof grp.createdAt === "number" ? grp.createdAt : now,
         updatedAt: typeof grp.updatedAt === "number" ? grp.updatedAt : now,
       });
+      addedGroupIds.add(newGroupId);
       addedGroups += 1;
     }
 
     const validGroupIds = new Set(nextGroups.map((g) => g.id));
     const nextItems = [...configList.value];
     const existingItemIds = new Set(nextItems.map((i) => i.id));
+    const addedItemIdMap = new Map<string, string>();
+    const addedUngroupedIds = new Set<string>();
 
     for (const item of incomingItems) {
       if (!item || typeof item.baseUrl !== "string" || typeof item.apiKey !== "string") continue;
       const normalizedName = (item.name || "未命名配置").trim();
+      const rawItemId = typeof item.id === "string" && item.id.trim() ? item.id.trim() : "";
       const mappedGroupId = item.groupId
         ? groupIdMap.get(item.groupId) ?? (validGroupIds.has(item.groupId) ? item.groupId : undefined)
         : undefined;
 
       const candidate: ConfigItem = {
-        id: typeof item.id === "string" && item.id.trim() ? item.id.trim() : generateConfigId(),
+        id: rawItemId || generateConfigId(),
         name: normalizedName,
         baseUrl: item.baseUrl.trim(),
         apiKey: item.apiKey.trim(),
@@ -849,12 +1066,43 @@ export const useConfigStore = defineStore("config", () => {
         candidate.id = generateConfigId();
       }
       existingItemIds.add(candidate.id);
+      if (rawItemId) {
+        addedItemIdMap.set(rawItemId, candidate.id);
+      }
+      if (!candidate.groupId) {
+        addedUngroupedIds.add(candidate.id);
+      }
       nextItems.push(candidate);
       addedItems += 1;
     }
 
+    const baseExistingOrder = normalizeConfigRootOrder(
+      configList.value,
+      configGroups.value,
+      configRootOrder.value
+    );
+    const appendedEntries: ConfigRootEntry[] = [];
+    for (const entry of incomingRootOrder) {
+      if (entry.type === "group") {
+        const mappedId = groupIdMap.get(entry.id) ?? entry.id;
+        if (addedGroupIds.has(mappedId)) {
+          appendedEntries.push({ type: "group", id: mappedId });
+        }
+      } else {
+        const mappedId = addedItemIdMap.get(entry.id) ?? entry.id;
+        if (addedUngroupedIds.has(mappedId)) {
+          appendedEntries.push({ type: "item", id: mappedId });
+        }
+      }
+    }
+
     configGroups.value = nextGroups;
     configList.value = nextItems;
+    configRootOrder.value = normalizeConfigRootOrder(
+      nextItems,
+      nextGroups,
+      [...baseExistingOrder, ...appendedEntries]
+    );
     saveConfigListToStorage();
     return { addedGroups, addedItems, skippedItems };
   }
@@ -898,6 +1146,17 @@ export const useConfigStore = defineStore("config", () => {
           }
         } catch {
           loadedList = [];
+        }
+      }
+
+      // 2.5 读取根级混合排序
+      const rawRootOrder = localStorage.getItem(CONFIG_ROOT_ORDER_STORAGE_KEY);
+      let loadedRootOrder: ConfigRootEntry[] = [];
+      if (rawRootOrder) {
+        try {
+          loadedRootOrder = parseStoredRootOrder(JSON.parse(rawRootOrder));
+        } catch {
+          loadedRootOrder = [];
         }
       }
 
@@ -963,6 +1222,11 @@ export const useConfigStore = defineStore("config", () => {
       }
 
       configList.value = loadedList;
+      configRootOrder.value = normalizeConfigRootOrder(
+        loadedList,
+        loadedGroups,
+        loadedRootOrder
+      );
       saveConfigListToStorage();
 
       // 5. 应用表单初始值
@@ -1197,6 +1461,7 @@ export const useConfigStore = defineStore("config", () => {
     connectionConfig,
     configList,
     configGroups,
+    configRootOrder,
     activeConfigId,
     activeConfig,
     activeConfigName,
@@ -1229,6 +1494,7 @@ export const useConfigStore = defineStore("config", () => {
     handleSaveConfigItem,
     deleteConfigItem,
     duplicateConfigItem,
+    moveConfigRootEntry,
     moveConfigItem,
     swapConfigItems,
     createConfigGroup,

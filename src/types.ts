@@ -21,6 +21,13 @@ export interface ConfigGroup {
   updatedAt?: number;
 }
 
+export type ConfigRootEntryType = "group" | "item";
+
+export interface ConfigRootEntry {
+  type: ConfigRootEntryType;
+  id: string;
+}
+
 export interface ConfigItem {
   id: string;
   name: string;

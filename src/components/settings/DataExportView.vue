@@ -33,6 +33,7 @@ const { showToast } = useToast();
 const exportSnapshot = computed<DataSnapshot>(() => ({
   configGroups: configStore.configGroups,
   configList: configStore.configList,
+  configRootOrder: configStore.configRootOrder,
   probeHistory: probeStore.probeHistoryList,
   pelicanHistory: pelicanStore.pelicanHistoryList,
   candyHistory: candyStore.candyHistoryList,

@@ -1,4 +1,5 @@
-import type { ConfigGroup, ConfigItem } from "../types";
+import type { ConfigGroup, ConfigItem, ConfigRootEntry } from "../types";
+import { normalizeConfigRootOrder } from "./configOrder";
 
 export interface ConfigFilterCriteria {
   query: string;
@@ -14,7 +15,12 @@ export interface ConfigGroupSectionData {
   effectiveCollapsed: boolean;
 }
 
+export type ConfigListRootNode =
+  | { type: "group"; key: string; section: ConfigGroupSectionData }
+  | { type: "item"; key: string; item: ConfigItem };
+
 export interface ConfigListViewModel {
+  rootNodes: ConfigListRootNode[];
   groupSections: ConfigGroupSectionData[];
   ungroupedItems: ConfigItem[];
   totalMatchedConfigs: number;
@@ -47,13 +53,14 @@ export function matchesConfigFilter(
 }
 
 /**
- * 构建配置列表分组视图模型，兼容常规展示与关键词/条件筛选
+ * 构建配置列表分组视图模型，兼容常规展示、混合根级排序与关键词/条件筛选
  */
 export function buildConfigListViewModel(
   configs: ConfigItem[],
   groups: ConfigGroup[],
   activeConfigId: string | null,
-  criteria: ConfigFilterCriteria
+  criteria: ConfigFilterCriteria,
+  rootOrder?: ConfigRootEntry[]
 ): ConfigListViewModel {
   const query = criteria.query.trim().toLowerCase();
   const hasGroupFilter = criteria.groupId !== undefined;
@@ -74,6 +81,7 @@ export function buildConfigListViewModel(
     }
   }
 
+  const groupSectionById = new Map<string, ConfigGroupSectionData>();
   const groupSections: ConfigGroupSectionData[] = [];
   let totalMatchedConfigs = 0;
 
@@ -103,24 +111,55 @@ export function buildConfigListViewModel(
     }
 
     totalMatchedConfigs += matchedItems.length;
-    groupSections.push({
+    const section: ConfigGroupSectionData = {
       group,
       items: matchedItems,
       totalCount: groupItems.length,
       hasActiveConfig,
       effectiveCollapsed: isFiltering ? false : Boolean(group.collapsed),
-    });
+    };
+    groupSections.push(section);
+    groupSectionById.set(group.id, section);
   }
 
   let ungroupedItems: ConfigItem[] = [];
+  const ungroupedItemById = new Map<string, ConfigItem>();
   if (!hasGroupFilter || criteria.groupId === "" || criteria.groupId === null) {
     ungroupedItems = allUngrouped.filter((item) =>
       matchesConfigFilter(item, { query })
     );
     totalMatchedConfigs += ungroupedItems.length;
+    for (const item of ungroupedItems) {
+      ungroupedItemById.set(item.id, item);
+    }
+  }
+
+  const normalizedOrder = normalizeConfigRootOrder(configs, groups, rootOrder);
+  const rootNodes: ConfigListRootNode[] = [];
+  for (const entry of normalizedOrder) {
+    if (entry.type === "group") {
+      const section = groupSectionById.get(entry.id);
+      if (section) {
+        rootNodes.push({
+          type: "group",
+          key: `group:${entry.id}`,
+          section,
+        });
+      }
+    } else {
+      const item = ungroupedItemById.get(entry.id);
+      if (item) {
+        rootNodes.push({
+          type: "item",
+          key: `item:${entry.id}`,
+          item,
+        });
+      }
+    }
   }
 
   return {
+    rootNodes,
     groupSections,
     ungroupedItems,
     totalMatchedConfigs,

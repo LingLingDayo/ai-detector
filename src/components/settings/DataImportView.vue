@@ -187,8 +187,8 @@ async function handleExecuteImport(): Promise<void> {
     const mode = importStrategy.value;
 
     if (hasSelectedConfigs) {
-      const { groups, items } = extractSelectedConfigs(data, sel);
-      const res = configStore.importConfigs({ groups, items }, mode);
+      const { groups, items, rootOrder } = extractSelectedConfigs(data, sel);
+      const res = configStore.importConfigs({ groups, items, rootOrder }, mode);
       parts.push(
         res.skippedItems > 0
           ? `账号 +${res.addedItems}（跳过重复 ${res.skippedItems}）`
