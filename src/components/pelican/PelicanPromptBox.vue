@@ -615,7 +615,7 @@ watch(
   position: fixed;
   top: 0;
   right: 0;
-  width: 172px;
+  width: 132px;
   max-height: 172px;
   overflow-y: auto;
   overflow-x: hidden;
