@@ -1266,5 +1266,21 @@ describe("测试进行中保存与更新当前配置测试套件", () => {
   });
 });
 
+describe("Base URL 显隐状态管理", () => {
+  it("isBaseUrlVisible 默认为 true，调用 toggleBaseUrlVisibility 后可在 false 与 true 间切换", () => {
+    storage.clear();
+    setActivePinia(createPinia());
+    const store = useConfigStore();
+
+    expect(store.isBaseUrlVisible).toBe(true);
+
+    store.toggleBaseUrlVisibility();
+    expect(store.isBaseUrlVisible).toBe(false);
+
+    store.toggleBaseUrlVisibility();
+    expect(store.isBaseUrlVisible).toBe(true);
+  });
+});
+
 
 

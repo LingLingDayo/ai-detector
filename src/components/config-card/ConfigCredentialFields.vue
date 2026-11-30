@@ -4,14 +4,18 @@ import { Check, Copy, Eye, EyeOff } from "@lucide/vue";
 defineProps<{
   baseUrl: string;
   apiKey: string;
+  baseUrlVisible: boolean;
   passwordVisible: boolean;
   disabled: boolean;
+  baseUrlCopied: boolean;
   keyCopied: boolean;
 }>();
 
 const emit = defineEmits<{
   (e: "update:baseUrl", value: string): void;
   (e: "update:apiKey", value: string): void;
+  (e: "copy-base-url"): void;
+  (e: "toggle-base-url-visibility"): void;
   (e: "copy-key"): void;
   (e: "toggle-password"): void;
   (e: "fetch-models"): void;
@@ -30,9 +34,9 @@ function handleApiKeyInput(event: Event): void {
   <div class="form-row">
     <div class="form-group flex-1">
       <label for="base-url" title="API 根域名或网关地址，支持反代与中转地址">Base URL</label>
-      <div class="input-wrapper">
+      <div class="input-wrapper has-key-actions">
         <input
-          type="url"
+          :type="baseUrlVisible ? 'url' : 'password'"
           id="base-url"
           :value="baseUrl"
           :disabled="disabled"
@@ -45,6 +49,44 @@ function handleApiKeyInput(event: Event): void {
           @blur="emit('fetch-models')"
           @keydown.enter="emit('fetch-models')"
         />
+        <div class="key-actions">
+          <button
+            type="button"
+            class="btn-icon"
+            id="copy-base-url"
+            :title="baseUrlCopied ? '已复制 URL' : '复制 Base URL'"
+            :disabled="!baseUrl"
+            @click="emit('copy-base-url')"
+          >
+            <Check
+              v-if="baseUrlCopied"
+              class="icon-success"
+              :size="15"
+            />
+            <Copy
+              v-else
+              :size="15"
+            />
+          </button>
+          <button
+            type="button"
+            class="btn-icon"
+            id="toggle-base-url-visibility"
+            title="切换显示/隐藏 Base URL"
+            @click="emit('toggle-base-url-visibility')"
+          >
+            <Eye
+              class="eye-open"
+              :class="{ hidden: baseUrlVisible }"
+              :size="16"
+            />
+            <EyeOff
+              class="eye-closed"
+              :class="{ hidden: !baseUrlVisible }"
+              :size="16"
+            />
+          </button>
+        </div>
       </div>
     </div>
 

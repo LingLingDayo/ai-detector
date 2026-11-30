@@ -38,6 +38,7 @@ const props = withDefaults(
     isConnectionRunning?: boolean;
     activeMode?: ActiveTestMode;
     hasResult?: boolean;
+    isBaseUrlVisible?: boolean;
     isPasswordVisible?: boolean;
     isAdvancedOpen?: boolean;
     settingsSummary?: string;
@@ -54,6 +55,7 @@ const props = withDefaults(
     isConnectionRunning: undefined,
     activeMode: undefined,
     hasResult: undefined,
+    isBaseUrlVisible: undefined,
     isPasswordVisible: undefined,
     isAdvancedOpen: undefined,
     settingsSummary: undefined,
@@ -64,6 +66,7 @@ const props = withDefaults(
 );
 
 const emit = defineEmits<{
+  (e: "toggle-base-url-visibility"): void;
   (e: "toggle-password"): void;
   (e: "update:isAdvancedOpen", value: boolean): void;
   (e: "update:activeMode", value: ActiveTestMode): void;
@@ -90,6 +93,7 @@ const currentConnectionRunning = computed(
 );
 const currentActiveMode = computed(() => props.activeMode ?? appStore.activeMode);
 const currentHasResult = computed(() => props.hasResult ?? appStore.hasActiveResult);
+const currentBaseUrlVisible = computed(() => props.isBaseUrlVisible ?? configStore.isBaseUrlVisible);
 const currentPasswordVisible = computed(() => props.isPasswordVisible ?? configStore.isPasswordVisible);
 const currentAdvancedOpen = computed(() => props.isAdvancedOpen ?? configStore.isAdvancedOpen);
 const currentSettingsSummary = computed(() => props.settingsSummary ?? configStore.settingsSummary);
@@ -230,7 +234,19 @@ async function handleReset(): Promise<void> {
   }
 }
 
+const { copied: isBaseUrlCopied, copy: copyBaseUrl } = useClipboard();
 const { copied: isKeyCopied, copy: copyKey } = useClipboard();
+
+function handleCopyBaseUrl(): void {
+  const url = activeConfig.value.baseUrl;
+  if (!url) return;
+  copyBaseUrl(url);
+}
+
+function handleToggleBaseUrlVisibility(): void {
+  emit("toggle-base-url-visibility");
+  configStore.toggleBaseUrlVisibility();
+}
 
 function handleCopyKey(): void {
   const key = activeConfig.value.apiKey;
@@ -346,9 +362,13 @@ defineExpose({
       <ConfigCredentialFields
         v-model:base-url="activeConfig.baseUrl"
         v-model:api-key="activeConfig.apiKey"
+        :base-url-visible="currentBaseUrlVisible"
         :password-visible="currentPasswordVisible"
         :disabled="isCurrentRunning"
+        :base-url-copied="isBaseUrlCopied"
         :key-copied="isKeyCopied"
+        @copy-base-url="handleCopyBaseUrl"
+        @toggle-base-url-visibility="handleToggleBaseUrlVisibility"
         @copy-key="handleCopyKey"
         @toggle-password="handleTogglePassword"
         @fetch-models="handleFetchModels"

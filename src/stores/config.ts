@@ -162,6 +162,7 @@ export const useConfigStore = defineStore("config", () => {
   const lastActiveConfigId = ref<string | null>(null);
 
   const isPasswordVisible = ref(false);
+  const isBaseUrlVisible = ref(true);
   const isAdvancedOpen = ref(false);
   const isConfigListModalOpen = ref(false);
   const isConfigEditModalOpen = ref(false);
@@ -253,6 +254,10 @@ export const useConfigStore = defineStore("config", () => {
 
   function togglePasswordVisibility(): void {
     isPasswordVisible.value = !isPasswordVisible.value;
+  }
+
+  function toggleBaseUrlVisibility(): void {
+    isBaseUrlVisible.value = !isBaseUrlVisible.value;
   }
 
   function toggleAdvanced(): void {
@@ -1470,6 +1475,7 @@ export const useConfigStore = defineStore("config", () => {
     activeConfigName,
     configListCount,
     isPasswordVisible,
+    isBaseUrlVisible,
     isAdvancedOpen,
     isConfigListModalOpen,
     isConfigEditModalOpen,
@@ -1482,6 +1488,7 @@ export const useConfigStore = defineStore("config", () => {
     matchedConfigItem,
     isConfigModified,
     togglePasswordVisibility,
+    toggleBaseUrlVisibility,
     toggleAdvanced,
     openConfigListModal,
     closeConfigListModal,

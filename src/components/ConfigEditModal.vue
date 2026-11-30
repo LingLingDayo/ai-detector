@@ -42,10 +42,18 @@ const emit = defineEmits<{
 const formRef = ref<HTMLFormElement | null>(null);
 const nameInputRef = ref<HTMLInputElement | null>(null);
 const modalComboboxRef = ref<InstanceType<typeof ModelCombobox> | null>(null);
+const isBaseUrlVisible = ref(true);
 const isKeyVisible = ref(false);
 const isAdvancedExpanded = ref(false);
 
+const { copied: isModalBaseUrlCopied, copy: copyModalBaseUrl } = useClipboard();
 const { copied: isModalKeyCopied, copy: copyModalKey } = useClipboard();
+
+function handleCopyBaseUrl(): void {
+  const url = formData.baseUrl;
+  if (!url) return;
+  copyModalBaseUrl(url);
+}
 
 function handleCopyKey(): void {
   const key = formData.apiKey;
@@ -97,6 +105,7 @@ watch(
 );
 
 function initForm(): void {
+  isBaseUrlVisible.value = true;
   isKeyVisible.value = false;
   modalComboboxRef.value?.resetModelList();
   if (props.initialData) {
@@ -279,9 +288,9 @@ function handleSubmit(applyImmediately: boolean = false): void {
               <label for="cfg-base-url">
                 Base URL <span class="required">*</span>
               </label>
-              <div class="input-wrapper">
+              <div class="input-wrapper has-key-actions">
                 <input
-                  type="url"
+                  :type="isBaseUrlVisible ? 'url' : 'password'"
                   id="cfg-base-url"
                   v-model="formData.baseUrl"
                   placeholder="https://lingai.linglingdayo.top"
@@ -291,6 +300,40 @@ function handleSubmit(applyImmediately: boolean = false): void {
                   @blur="modalComboboxRef?.triggerAutoFetch(true)"
                   @keydown.enter="modalComboboxRef?.triggerAutoFetch(true)"
                 />
+                <div class="key-actions">
+                  <button
+                    type="button"
+                    class="btn-icon"
+                    :title="isModalBaseUrlCopied ? '已复制 URL' : '复制 Base URL'"
+                    :disabled="!formData.baseUrl"
+                    @click="handleCopyBaseUrl"
+                  >
+                    <Check
+                      v-if="isModalBaseUrlCopied"
+                      class="icon-success"
+                      :size="15"
+                    />
+                    <Copy
+                      v-else
+                      :size="15"
+                    />
+                  </button>
+                  <button
+                    type="button"
+                    class="btn-icon"
+                    title="切换显示/隐藏 Base URL"
+                    @click="isBaseUrlVisible = !isBaseUrlVisible"
+                  >
+                    <Eye
+                      v-if="!isBaseUrlVisible"
+                      :size="15"
+                    />
+                    <EyeOff
+                      v-else
+                      :size="15"
+                    />
+                  </button>
+                </div>
               </div>
             </div>
           </div>
