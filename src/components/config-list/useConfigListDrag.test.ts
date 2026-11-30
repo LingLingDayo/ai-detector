@@ -92,10 +92,10 @@ describe("useConfigListDrag 配置列表拖拽逻辑测试", () => {
     });
 
     drag.handleDragStart(createMockDragEvent(), "c1");
-    drag.handleDragOverGroup(createMockDragEvent(), "g1", "before");
+    drag.handleDragOverGroup(createMockDragEvent(), "g1", "into");
     expect(drag.dropTarget.value).toEqual({ type: "group", groupId: "g1" });
 
-    drag.handleDropOnGroup(createMockDragEvent(), "g1", "before");
+    drag.handleDropOnGroup(createMockDragEvent(), "g1", "into");
     expect(onMoveToGroup).toHaveBeenCalledWith({ configId: "c1", groupId: "g1" });
     expect(onSetGroupCollapsed).toHaveBeenCalledWith({ groupId: "g1", collapsed: false });
     expect(drag.draggedId.value).toBeNull();
@@ -181,5 +181,90 @@ describe("useConfigListDrag 配置列表拖拽逻辑测试", () => {
     expect(onMoveToGroup).not.toHaveBeenCalled();
     expect(onReorderItem).not.toHaveBeenCalled();
     expect(drag.draggedGroupId.value).toBeNull();
+  });
+
+  it("支持分组拖到根级配置项上下、配置项拖到分组上下边缘、以及同组内配置悬停本组中间不误触发", () => {
+    const configs = [
+      createMockConfig("u1"),
+      createMockConfig("c1", "g1"),
+    ];
+    const groups = [createMockGroup("g1", false)];
+    const onReorderRoot = vi.fn();
+    const onMoveToGroup = vi.fn();
+
+    const mockRootItemEl = {
+      dataset: { rootType: "item", rootId: "u1" },
+      getBoundingClientRect: () => ({ top: 100, height: 60 }),
+    } as unknown as HTMLElement;
+    const mockGroupEl = {
+      dataset: { rootType: "group", rootId: "g1", groupId: "g1" },
+      getBoundingClientRect: () => ({ top: 170, height: 80 }),
+    } as unknown as HTMLElement;
+    const listBodyRef = ref({
+      querySelectorAll: () => [mockRootItemEl, mockGroupEl],
+      contains: () => true,
+    } as unknown as HTMLElement);
+
+    const drag = useConfigListDrag({
+      configs: () => configs,
+      groups: () => groups,
+      listBodyRef,
+      onReorderItem: vi.fn(),
+      onSwapItem: vi.fn(),
+      onMoveToGroup,
+      onSetGroupCollapsed: vi.fn(),
+      onReorderRoot,
+    });
+
+    // 1. 分组拖到根级配置项上方
+    drag.handleDragStartGroup(createMockDragEvent(), "g1");
+    drag.handleDragOverItem(createMockDragEvent(), "u1", "before");
+    expect(drag.dropTarget.value).toEqual({ type: "item", id: "u1", position: "before" });
+    drag.handleDropOnItem(createMockDragEvent(), "u1", "before");
+    expect(onReorderRoot).toHaveBeenCalledWith({
+      source: { type: "group", id: "g1" },
+      target: { type: "item", id: "u1" },
+      position: "before",
+    });
+
+    // 2. 组内配置项拖到自己所在分组的中间区域（into）不显示归组目标也不触发移动
+    onReorderRoot.mockClear();
+    drag.handleDragStart(createMockDragEvent(), "c1");
+    drag.handleDragOverGroup(createMockDragEvent(), "g1", "into");
+    expect(drag.dropTarget.value).toBeNull();
+    drag.handleDropOnGroup(createMockDragEvent(), "g1", "into");
+    expect(onMoveToGroup).not.toHaveBeenCalled();
+    expect(onReorderRoot).not.toHaveBeenCalled();
+
+    // 3. 组内配置项拖到分组上边缘（before）触发移出并定位到分组上方
+    drag.handleDragStart(createMockDragEvent(), "c1");
+    drag.handleDragOverGroup(createMockDragEvent(), "g1", "before");
+    expect(drag.dropTarget.value).toEqual({
+      type: "group-reorder",
+      groupId: "g1",
+      position: "before",
+    });
+    drag.handleDropOnGroup(createMockDragEvent(), "g1", "before");
+    expect(onReorderRoot).toHaveBeenCalledWith({
+      source: { type: "item", id: "c1" },
+      target: { type: "group", id: "g1" },
+      position: "before",
+    });
+
+    // 4. 未分组配置项拖到 list-body 底部空白（clientY = 240 > g1 中线 210）定位到 g1 之后
+    onReorderRoot.mockClear();
+    drag.handleDragStart(createMockDragEvent(), "u1");
+    drag.handleDragOverListBody(createMockDragEvent({ clientY: 240 }));
+    expect(drag.dropTarget.value).toEqual({
+      type: "group-reorder",
+      groupId: "g1",
+      position: "after",
+    });
+    drag.handleDropOnListBody(createMockDragEvent({ clientY: 240 }));
+    expect(onReorderRoot).toHaveBeenCalledWith({
+      source: { type: "item", id: "u1" },
+      target: { type: "group", id: "g1" },
+      position: "after",
+    });
   });
 });

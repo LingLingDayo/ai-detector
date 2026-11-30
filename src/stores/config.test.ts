@@ -1009,4 +1009,158 @@ describe("复制配置项 duplicateConfigItem 测试套件", () => {
   });
 });
 
+describe("根级混合自由排序 moveConfigRootEntry 测试套件", () => {
+  it("支持配置项与分组无限制混合换位、跨组拖出并持久化恢复", () => {
+    storage.clear();
+    setActivePinia(createPinia());
+    const store = useConfigStore();
+    store.loadConfig();
+
+    const g1 = store.createConfigGroup("分组1")!;
+    const g2 = store.createConfigGroup("分组2")!;
+
+    store.handleSaveConfigItem({
+      name: "组内1",
+      baseUrl: "https://api.in1.com",
+      apiKey: "sk-in1",
+      modelName: "gpt-4o",
+      groupId: g1.id,
+    });
+    const in1Id = store.configList[0].id;
+
+    store.handleSaveConfigItem({
+      name: "根配置A",
+      baseUrl: "https://api.a.com",
+      apiKey: "sk-a",
+      modelName: "gpt-4o",
+    });
+    const rootAId = store.configList[1].id;
+
+    store.handleSaveConfigItem({
+      name: "根配置B",
+      baseUrl: "https://api.b.com",
+      apiKey: "sk-b",
+      modelName: "gpt-4o",
+    });
+    const rootBId = store.configList[2].id;
+
+    // 初始顺序：g1, g2, rootA, rootB
+    expect(store.configRootOrder).toEqual([
+      { type: "group", id: g1.id },
+      { type: "group", id: g2.id },
+      { type: "item", id: rootAId },
+      { type: "item", id: rootBId },
+    ]);
+
+    // 1. 将 rootB 拖到 g1 上方
+    expect(
+      store.moveConfigRootEntry(
+        { type: "item", id: rootBId },
+        { type: "group", id: g1.id },
+        "before"
+      )
+    ).toBe(true);
+    expect(store.configRootOrder).toEqual([
+      { type: "item", id: rootBId },
+      { type: "group", id: g1.id },
+      { type: "group", id: g2.id },
+      { type: "item", id: rootAId },
+    ]);
+
+    // 2. 将 g2 拖到 rootA 下方
+    expect(
+      store.moveConfigRootEntry(
+        { type: "group", id: g2.id },
+        { type: "item", id: rootAId },
+        "after"
+      )
+    ).toBe(true);
+    expect(store.configRootOrder).toEqual([
+      { type: "item", id: rootBId },
+      { type: "group", id: g1.id },
+      { type: "item", id: rootAId },
+      { type: "group", id: g2.id },
+    ]);
+
+    // 3. 将组内项 in1 直接拖到 g1 之前（自动移出分组并定位到 g1 上方）
+    expect(
+      store.moveConfigRootEntry(
+        { type: "item", id: in1Id },
+        { type: "group", id: g1.id },
+        "before"
+      )
+    ).toBe(true);
+    expect(store.configList.find((c) => c.id === in1Id)?.groupId).toBeUndefined();
+    expect(store.configRootOrder).toEqual([
+      { type: "item", id: rootBId },
+      { type: "item", id: in1Id },
+      { type: "group", id: g1.id },
+      { type: "item", id: rootAId },
+      { type: "group", id: g2.id },
+    ]);
+
+    // 4. 复制根级配置 rootA，副本紧跟在 rootA 正下方
+    const duplicated = store.duplicateConfigItem(rootAId)!;
+    expect(store.configRootOrder).toEqual([
+      { type: "item", id: rootBId },
+      { type: "item", id: in1Id },
+      { type: "group", id: g1.id },
+      { type: "item", id: rootAId },
+      { type: "item", id: duplicated.id },
+      { type: "group", id: g2.id },
+    ]);
+
+    // 5. 持久化恢复验证
+    setActivePinia(createPinia());
+    const freshStore = useConfigStore();
+    freshStore.loadConfig();
+    expect(freshStore.configRootOrder).toEqual([
+      { type: "item", id: rootBId },
+      { type: "item", id: in1Id },
+      { type: "group", id: g1.id },
+      { type: "item", id: rootAId },
+      { type: "item", id: duplicated.id },
+      { type: "group", id: g2.id },
+    ]);
+  });
+
+  it("importConfigs 支持在覆盖与合并模式下保留自定义 rootOrder", () => {
+    storage.clear();
+    setActivePinia(createPinia());
+    const store = useConfigStore();
+    store.loadConfig();
+
+    store.importConfigs(
+      {
+        groups: [{ id: "g_ext", name: "外部组" }],
+        items: [
+          {
+            id: "i_ext_1",
+            name: "外部根配置",
+            baseUrl: "https://api.ext1.com",
+            apiKey: "sk-ext1",
+          },
+          {
+            id: "i_ext_2",
+            name: "外部组内配置",
+            baseUrl: "https://api.ext2.com",
+            apiKey: "sk-ext2",
+            groupId: "g_ext",
+          },
+        ],
+        rootOrder: [
+          { type: "item", id: "i_ext_1" },
+          { type: "group", id: "g_ext" },
+        ],
+      },
+      "overwrite"
+    );
+
+    expect(store.configRootOrder).toEqual([
+      { type: "item", id: "i_ext_1" },
+      { type: "group", id: "g_ext" },
+    ]);
+  });
+});
+
 

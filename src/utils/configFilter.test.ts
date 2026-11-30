@@ -121,4 +121,39 @@ describe("configFilter 视图模型与筛选规则", () => {
       matchesConfigFilter(configs[4], { query: "默认", groupId: "" })
     ).toBe(true);
   });
+
+  it("支持按自定义 rootOrder 混合输出 rootNodes 并在筛选时保持相对顺序", () => {
+    const vm = buildConfigListViewModel(
+      configs,
+      groups,
+      null,
+      { query: "" },
+      [
+        { type: "item", id: "c5" },
+        { type: "group", id: "g2" },
+        { type: "item", id: "c4" },
+        { type: "group", id: "g1" },
+      ]
+    );
+
+    expect(
+      vm.rootNodes.map((n) => `${n.type}:${n.type === "group" ? n.section.group.id : n.item.id}`)
+    ).toEqual(["item:c5", "group:g2", "item:c4", "group:g1", "group:g3"]);
+
+    const filtered = buildConfigListViewModel(
+      configs,
+      groups,
+      null,
+      { query: "api." },
+      [
+        { type: "item", id: "c5" },
+        { type: "group", id: "g2" },
+        { type: "item", id: "c4" },
+        { type: "group", id: "g1" },
+      ]
+    );
+    expect(
+      filtered.rootNodes.map((n) => `${n.type}:${n.type === "group" ? n.section.group.id : n.item.id}`)
+    ).toEqual(["item:c5", "group:g2", "item:c4", "group:g1"]);
+  });
 });

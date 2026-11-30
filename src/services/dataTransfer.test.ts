@@ -295,4 +295,28 @@ describe("dataTransfer 数据导入导出服务", () => {
     expect(parsed.warnings).toHaveLength(1);
     expect(parsed.warnings[0]).toContain("missing.svg");
   });
+
+  it("导出与导入保留自定义的 configRootOrder 混合顺序", async () => {
+    const snapshot = createMockSnapshot();
+    snapshot.configRootOrder = [
+      { type: "item", id: "cfg_2" },
+      { type: "group", id: "grp_1" },
+      { type: "group", id: "grp_empty" },
+    ];
+    const scope: DataSelectionScope = {
+      selectedGroupIds: new Set(["grp_1", "grp_empty"]),
+      selectedConfigIds: new Set(["cfg_1", "cfg_2"]),
+      selectedHistoryTypes: new Set(),
+      includeSettings: false,
+    };
+
+    const pkg = await buildExportPayload(snapshot, scope, { encrypt: false });
+    const parsed = await parseImportPayload(pkg.bytes);
+
+    expect(parsed.data.configRootOrder).toEqual([
+      { type: "item", id: "cfg_2" },
+      { type: "group", id: "grp_1" },
+      { type: "group", id: "grp_empty" },
+    ]);
+  });
 });
