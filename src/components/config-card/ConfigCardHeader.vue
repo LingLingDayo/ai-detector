@@ -6,7 +6,6 @@ defineProps<{
   isCurrentConfigSaved: boolean;
   isConfigModified: boolean;
   isJustUpdated: boolean;
-  isRunning: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -45,7 +44,7 @@ const emit = defineEmits<{
             ? '将修改后的参数直接更新到配置预设'
             : '将当前填写的接口参数与密钥保存为配置预设'
         "
-        :disabled="isRunning || isJustUpdated"
+        :disabled="isJustUpdated"
         @click="emit('save')"
       >
         <Check

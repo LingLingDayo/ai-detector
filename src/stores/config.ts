@@ -495,7 +495,10 @@ export const useConfigStore = defineStore("config", () => {
 
       if (applyImmediately) {
         applyConfig(newItem);
-      } else if (configEditModalMode.value === "save-current") {
+      } else if (
+        configEditModalMode.value === "save-current" &&
+        isSameConfigIdentity(config.baseUrl, config.apiKey, newItem.baseUrl, newItem.apiKey)
+      ) {
         activeConfigId.value = newId;
         lastActiveConfigId.value = newId;
       }

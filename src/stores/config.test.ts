@@ -1163,4 +1163,108 @@ describe("根级混合自由排序 moveConfigRootEntry 测试套件", () => {
   });
 });
 
+describe("测试进行中保存与更新当前配置测试套件", () => {
+  it("测试进行中时，未保存配置可通过 save-current 正常保存到配置列表且不影响正在运行的配置", () => {
+    storage.clear();
+    setActivePinia(createPinia());
+    const store = useConfigStore();
+    const probeStore = useProbeTestStore();
+    store.loadConfig();
+
+    store.probeConfig.baseUrl = "https://api.running.com";
+    store.probeConfig.apiKey = "sk-running-123";
+    store.probeConfig.modelName = "gpt-4o";
+    probeStore.isRunning = true;
+
+    expect(store.canSaveCurrent).toBe(true);
+    store.openSaveCurrentModal();
+    expect(store.configEditModalMode).toBe("save-current");
+
+    store.handleSaveConfigItem({
+      name: "运行中保存的配置",
+      baseUrl: "https://api.running.com",
+      apiKey: "sk-running-123",
+      apiFormat: "chat_completions",
+      modelName: "gpt-4o",
+      reasoningEffort: "high",
+      stream: true,
+    });
+
+    expect(store.configList).toHaveLength(1);
+    expect(store.configList[0].name).toBe("运行中保存的配置");
+    expect(store.activeConfigId).toBe(store.configList[0].id);
+    expect(store.activeConfigName).toBe("运行中保存的配置");
+    expect(store.probeConfig.baseUrl).toBe("https://api.running.com");
+    expect(store.probeConfig.apiKey).toBe("sk-running-123");
+    expect(store.probeConfig.modelName).toBe("gpt-4o");
+  });
+
+  it("save-current 模式下在弹窗内改用不同凭据新建预设时，成功入库但不误绑定 activeConfigId 且不改动运行中配置", () => {
+    storage.clear();
+    setActivePinia(createPinia());
+    const store = useConfigStore();
+    const probeStore = useProbeTestStore();
+    store.loadConfig();
+
+    store.probeConfig.baseUrl = "https://api.running.com";
+    store.probeConfig.apiKey = "sk-running-123";
+    store.probeConfig.modelName = "gpt-4o";
+    probeStore.isRunning = true;
+
+    store.openSaveCurrentModal();
+    store.handleSaveConfigItem({
+      name: "弹窗改凭据后的配置",
+      baseUrl: "https://api.other.com",
+      apiKey: "sk-other-456",
+      apiFormat: "chat_completions",
+      modelName: "claude-3-7-sonnet",
+      reasoningEffort: "high",
+      stream: true,
+    });
+
+    expect(store.configList).toHaveLength(1);
+    expect(store.configList[0].name).toBe("弹窗改凭据后的配置");
+    expect(store.activeConfigId).toBeNull();
+    expect(store.activeConfigName).toBe("");
+    expect(store.probeConfig.baseUrl).toBe("https://api.running.com");
+    expect(store.probeConfig.apiKey).toBe("sk-running-123");
+    expect(store.probeConfig.modelName).toBe("gpt-4o");
+  });
+
+  it("测试进行中时，已保存配置修改参数后可调用 updateCurrentConfig 直接更新并持久化", () => {
+    storage.clear();
+    setActivePinia(createPinia());
+    const store = useConfigStore();
+    const probeStore = useProbeTestStore();
+    store.loadConfig();
+
+    const itemA: ConfigItem = {
+      id: "cfg_running_update",
+      name: "运行中更新测试",
+      baseUrl: "https://api.update.com",
+      apiKey: "sk-update-123",
+      apiFormat: "chat_completions",
+      modelName: "gpt-4o",
+      reasoningEffort: "high",
+      stream: true,
+      createdAt: 1000,
+      updatedAt: 1000,
+    };
+    store.configList = [itemA];
+    store.applyConfig(itemA);
+
+    store.probeConfig.modelName = "gpt-4.1";
+    probeStore.isRunning = true;
+
+    expect(store.isConfigModified).toBe(true);
+    expect(store.updateCurrentConfig()).toBe(true);
+
+    expect(store.configList[0].modelName).toBe("gpt-4.1");
+    expect(store.probeConfig.modelName).toBe("gpt-4.1");
+    const persisted = JSON.parse(storage.get(CONFIG_LIST_STORAGE_KEY)!) as ConfigItem[];
+    expect(persisted[0].modelName).toBe("gpt-4.1");
+  });
+});
+
+
 

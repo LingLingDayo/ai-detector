@@ -336,7 +336,6 @@ defineExpose({
       :is-current-config-saved="currentConfigSaved"
       :is-config-modified="currentConfigModified"
       :is-just-updated="isJustUpdated"
-      :is-running="isCurrentRunning"
       @save="handleSaveButtonClick"
       @open-config-list="handleOpenConfigList"
       @open-history="handleOpenHistory"
