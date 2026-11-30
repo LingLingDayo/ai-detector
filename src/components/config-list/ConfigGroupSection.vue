@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, nextTick, computed } from "vue";
 import type { ConfigGroup } from "../../types";
+import type { GroupDropZone } from "./useConfigListDrag";
 import {
   ChevronRight,
   Folder,
@@ -42,10 +43,10 @@ const emit = defineEmits<{
   (e: "delete", groupId: string): void;
   (e: "dragstartGroup", event: DragEvent, groupId: string): void;
   (e: "dragendGroup"): void;
-  (e: "dragoverGroup", event: DragEvent, groupId: string, position: "before" | "after"): void;
-  (e: "dragenterGroup", event: DragEvent, groupId: string, position: "before" | "after"): void;
+  (e: "dragoverGroup", event: DragEvent, groupId: string, zone: GroupDropZone): void;
+  (e: "dragenterGroup", event: DragEvent, groupId: string, zone: GroupDropZone): void;
   (e: "dragleaveGroup", event: DragEvent, groupId: string): void;
-  (e: "dropGroup", event: DragEvent, groupId: string, position: "before" | "after"): void;
+  (e: "dropGroup", event: DragEvent, groupId: string, zone: GroupDropZone): void;
 }>();
 
 let isDragHappening = false;
@@ -102,12 +103,18 @@ function handleHeaderClick(): void {
   emit("toggle");
 }
 
-function calculatePosition(event: DragEvent): "before" | "after" {
+function calculateGroupDropZone(event: DragEvent): GroupDropZone {
   const target = event.currentTarget as HTMLElement | null;
-  if (!target) return "before";
+  if (!target) return "into";
   const rect = target.getBoundingClientRect();
   const offsetY = event.clientY - rect.top;
-  return offsetY < rect.height / 2 ? "before" : "after";
+  if (props.isDraggingGroup) {
+    return offsetY < rect.height / 2 ? "before" : "after";
+  }
+  const edgeThreshold = Math.min(10, rect.height * 0.25);
+  if (offsetY <= edgeThreshold) return "before";
+  if (rect.height - offsetY <= edgeThreshold) return "after";
+  return "into";
 }
 
 function handleGroupDragStart(event: DragEvent): void {
@@ -128,14 +135,14 @@ function handleGroupDragEnd(): void {
 
 function handleDragOver(event: DragEvent): void {
   event.preventDefault();
-  const position = calculatePosition(event);
-  emit("dragoverGroup", event, props.group.id, position);
+  const zone = calculateGroupDropZone(event);
+  emit("dragoverGroup", event, props.group.id, zone);
 }
 
 function handleDragEnter(event: DragEvent): void {
   event.preventDefault();
-  const position = calculatePosition(event);
-  emit("dragenterGroup", event, props.group.id, position);
+  const zone = calculateGroupDropZone(event);
+  emit("dragenterGroup", event, props.group.id, zone);
 }
 
 function handleDragLeave(event: DragEvent): void {
@@ -144,20 +151,22 @@ function handleDragLeave(event: DragEvent): void {
 
 function handleDrop(event: DragEvent): void {
   event.preventDefault();
-  const position = calculatePosition(event);
-  emit("dropGroup", event, props.group.id, position);
+  const zone = calculateGroupDropZone(event);
+  emit("dropGroup", event, props.group.id, zone);
 }
 </script>
 
 <template>
   <section
     class="config-group-section"
+    data-root-type="group"
+    :data-root-id="group.id"
     :data-group-id="group.id"
     :class="{
       'is-collapsed': collapsed,
       'is-active': collapsed && hasActiveConfig,
       'is-drop-target': isDropTarget,
-      'is-dragging-hint': isDraggingConfig && !isDropTarget,
+      'is-dragging-hint': isDraggingConfig && !isDropTarget && !dragOverPosition,
       'is-dragging': isDragging,
       'is-dragging-group': isDraggingGroup,
       'is-insert-before': dragOverPosition === 'before',
@@ -353,10 +362,10 @@ function handleDrop(event: DragEvent): void {
     border-top-color: rgba(var(--accent-rgb), 0.65);
 
     &::before {
-      top: -7px;
+      top: -6px;
     }
     &::after {
-      top: -10px;
+      top: -9px;
     }
   }
 
@@ -364,10 +373,10 @@ function handleDrop(event: DragEvent): void {
     border-bottom-color: rgba(var(--accent-rgb), 0.65);
 
     &::before {
-      bottom: -7px;
+      bottom: -6px;
     }
     &::after {
-      bottom: -10px;
+      bottom: -9px;
     }
   }
 }

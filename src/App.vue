@@ -295,6 +295,7 @@ function handleGlobalKeydown(event: KeyboardEvent): void {
       :is-open="configStore.isConfigListModalOpen"
       :configs="configStore.configList"
       :groups="configStore.configGroups"
+      :root-order="configStore.configRootOrder"
       :active-config-id="configStore.activeConfigId"
       :can-save-current="configStore.canSaveCurrent"
       :is-current-running="appStore.isCurrentRunning"
@@ -329,6 +330,7 @@ function handleGlobalKeydown(event: KeyboardEvent): void {
       @toggle-all-groups="configStore.setAllConfigGroupsCollapsed"
       @move-to-group="({ configId, groupId }) => configStore.moveConfigToGroup(configId, groupId)"
       @reorder-group="({ sourceId, targetId, position }) => configStore.moveConfigGroup(sourceId, targetId, position)"
+      @reorder-root="({ source, target, position }) => configStore.moveConfigRootEntry(source, target, position)"
     />
 
     <!-- 添加 / 编辑 / 保存当前配置弹窗 -->

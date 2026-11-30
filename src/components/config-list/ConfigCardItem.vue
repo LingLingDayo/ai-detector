@@ -7,12 +7,14 @@ const props = withDefaults(
   defineProps<{
     item: ConfigItem;
     isActive: boolean;
+    isRootItem?: boolean;
     isSwitchDisabled?: boolean;
     isDragging?: boolean;
     isDragOver?: boolean;
     dragOverPosition?: "before" | "after" | null;
   }>(),
   {
+    isRootItem: false,
     isSwitchDisabled: false,
     isDragging: false,
     isDragOver: false,
@@ -120,6 +122,8 @@ function maskApiKey(key?: string): string {
 <template>
   <div
     class="config-item-card"
+    :data-root-type="isRootItem ? 'item' : undefined"
+    :data-root-id="isRootItem ? item.id : undefined"
     :class="{
       'is-active': isActive,
       'is-switch-disabled': isSwitchDisabled && !isActive,

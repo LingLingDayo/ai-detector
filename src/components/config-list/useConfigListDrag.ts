@@ -1,7 +1,8 @@
 import { computed, ref, type Ref } from "vue";
-import type { ConfigGroup, ConfigItem } from "../../types";
+import type { ConfigGroup, ConfigItem, ConfigRootEntry } from "../../types";
 
 export type DragPosition = "before" | "after";
+export type GroupDropZone = "before" | "into" | "after";
 
 export type DropTarget =
   | { type: "item"; id: string; position: DragPosition }
@@ -14,10 +15,15 @@ export interface UseConfigListDragOptions {
   groups: () => ConfigGroup[];
   listBodyRef: Ref<HTMLElement | null>;
   onReorderItem: (payload: { sourceId: string; targetId: string; position: DragPosition }) => void;
-  onSwapItem: (payload: { sourceId: string; targetId: string }) => void;
+  onSwapItem?: (payload: { sourceId: string; targetId: string }) => void;
   onMoveToGroup: (payload: { configId: string; groupId: string | null }) => void;
   onSetGroupCollapsed: (payload: { groupId: string; collapsed: boolean }) => void;
-  onReorderGroup: (payload: { sourceId: string; targetId: string; position: DragPosition }) => void;
+  onReorderRoot?: (payload: {
+    source: ConfigRootEntry;
+    target: ConfigRootEntry;
+    position: DragPosition;
+  }) => void;
+  onReorderGroup?: (payload: { sourceId: string; targetId: string; position: DragPosition }) => void;
 }
 
 /**
@@ -36,6 +42,31 @@ export function useConfigListDrag(options: UseConfigListDragOptions) {
   const isDraggingGroupedConfig = computed(() => {
     return Boolean(draggedItem.value?.groupId);
   });
+
+  function isRootConfigItem(id: string): boolean {
+    const item = options.configs().find((c) => c.id === id);
+    if (!item) return false;
+    if (!item.groupId) return true;
+    return !options.groups().some((g) => g.id === item.groupId);
+  }
+
+  function dispatchRootReorder(
+    source: ConfigRootEntry,
+    target: ConfigRootEntry,
+    position: DragPosition
+  ): void {
+    if (options.onReorderRoot) {
+      options.onReorderRoot({ source, target, position });
+      return;
+    }
+    if (source.type === "group" && target.type === "group") {
+      options.onReorderGroup?.({
+        sourceId: source.id,
+        targetId: target.id,
+        position,
+      });
+    }
+  }
 
   function cleanupDrag(): void {
     draggedId.value = null;
@@ -64,6 +95,19 @@ export function useConfigListDrag(options: UseConfigListDragOptions) {
   function handleDragOverItem(e: DragEvent, id: string, position: DragPosition): void {
     e.preventDefault();
     e.stopPropagation();
+    if (draggedGroupId.value) {
+      if (!isRootConfigItem(id)) {
+        if (dropTarget.value?.type === "item" && dropTarget.value.id === id) {
+          dropTarget.value = null;
+        }
+        return;
+      }
+      if (e.dataTransfer) {
+        e.dataTransfer.dropEffect = "move";
+      }
+      dropTarget.value = { type: "item", id, position };
+      return;
+    }
     if (!draggedId.value || draggedId.value === id) {
       if (dropTarget.value?.type === "item" && dropTarget.value.id === id) {
         dropTarget.value = null;
@@ -79,6 +123,11 @@ export function useConfigListDrag(options: UseConfigListDragOptions) {
   function handleDragEnterItem(e: DragEvent, id: string, position: DragPosition): void {
     e.preventDefault();
     e.stopPropagation();
+    if (draggedGroupId.value) {
+      if (!isRootConfigItem(id)) return;
+      dropTarget.value = { type: "item", id, position };
+      return;
+    }
     if (!draggedId.value || draggedId.value === id) return;
     dropTarget.value = { type: "item", id, position };
   }
@@ -97,44 +146,71 @@ export function useConfigListDrag(options: UseConfigListDragOptions) {
   function handleDropOnItem(e: DragEvent, targetId: string, position: DragPosition): void {
     e.preventDefault();
     e.stopPropagation();
+    const targetPos =
+      position ||
+      (dropTarget.value?.type === "item" ? dropTarget.value.position : "before");
     if (draggedGroupId.value) {
+      if (isRootConfigItem(targetId)) {
+        dispatchRootReorder(
+          { type: "group", id: draggedGroupId.value },
+          { type: "item", id: targetId },
+          targetPos
+        );
+      }
       cleanupDrag();
       return;
     }
     const sourceId = draggedId.value || e.dataTransfer?.getData("text/plain");
-    const targetPos =
-      position ||
-      (dropTarget.value?.type === "item" ? dropTarget.value.position : "before");
     if (sourceId && sourceId !== targetId) {
       options.onReorderItem({ sourceId, targetId, position: targetPos });
-      options.onSwapItem({ sourceId, targetId });
+      options.onSwapItem?.({ sourceId, targetId });
     }
     cleanupDrag();
   }
 
-  function resolveGroupReorderTargetFromPoint(
+  function resolveRootReorderTargetFromPoint(
     clientY: number
-  ): { groupId: string; position: DragPosition } | null {
+  ): { entry: ConfigRootEntry; position: DragPosition } | null {
     const container = options.listBodyRef.value;
     if (!container) return null;
-    const groupEls = Array.from(container.querySelectorAll<HTMLElement>("[data-group-id]"));
-    if (groupEls.length === 0) return null;
 
-    for (const el of groupEls) {
-      const rect = el.getBoundingClientRect();
-      const midY = rect.top + rect.height / 2;
-      if (clientY < midY && el.dataset.groupId) {
-        return { groupId: el.dataset.groupId, position: "before" };
+    const entries: Array<{ el: HTMLElement; entry: ConfigRootEntry }> = [];
+    const rootEls = Array.from(
+      container.querySelectorAll<HTMLElement>("[data-root-type][data-root-id]")
+    );
+    for (const el of rootEls) {
+      const type = el.dataset.rootType;
+      const id = el.dataset.rootId;
+      if ((type === "group" || type === "item") && id) {
+        entries.push({ el, entry: { type, id } });
       }
     }
 
-    const lastEl = groupEls[groupEls.length - 1];
-    return lastEl?.dataset.groupId
-      ? { groupId: lastEl.dataset.groupId, position: "after" }
-      : null;
+    if (entries.length === 0) {
+      const groupEls = Array.from(container.querySelectorAll<HTMLElement>("[data-group-id]"));
+      for (const el of groupEls) {
+        const id = el.dataset.groupId;
+        if (id) {
+          entries.push({ el, entry: { type: "group", id } });
+        }
+      }
+    }
+
+    if (entries.length === 0) return null;
+
+    for (const item of entries) {
+      const rect = item.el.getBoundingClientRect();
+      const midY = rect.top + rect.height / 2;
+      if (clientY < midY) {
+        return { entry: item.entry, position: "before" };
+      }
+    }
+
+    const last = entries[entries.length - 1];
+    return { entry: last.entry, position: "after" };
   }
 
-  function handleDragOverGroup(e: DragEvent, groupId: string, position: DragPosition): void {
+  function handleDragOverGroup(e: DragEvent, groupId: string, zone: GroupDropZone): void {
     e.preventDefault();
     if (draggedGroupId.value) {
       e.stopPropagation();
@@ -147,25 +223,47 @@ export function useConfigListDrag(options: UseConfigListDragOptions) {
       if (e.dataTransfer) {
         e.dataTransfer.dropEffect = "move";
       }
-      dropTarget.value = { type: "group-reorder", groupId, position };
+      const pos: DragPosition = zone === "after" ? "after" : "before";
+      dropTarget.value = { type: "group-reorder", groupId, position: pos };
       return;
     }
     if (!draggedId.value) return;
+    e.stopPropagation();
     if (e.dataTransfer) {
       e.dataTransfer.dropEffect = "move";
+    }
+    if (zone === "before" || zone === "after") {
+      dropTarget.value = { type: "group-reorder", groupId, position: zone };
+      return;
+    }
+    if (draggedItem.value?.groupId === groupId) {
+      if (
+        (dropTarget.value?.type === "group" || dropTarget.value?.type === "group-reorder") &&
+        dropTarget.value.groupId === groupId
+      ) {
+        dropTarget.value = null;
+      }
+      return;
     }
     dropTarget.value = { type: "group", groupId };
   }
 
-  function handleDragEnterGroup(e: DragEvent, groupId: string, position: DragPosition): void {
+  function handleDragEnterGroup(e: DragEvent, groupId: string, zone: GroupDropZone): void {
     e.preventDefault();
     if (draggedGroupId.value) {
       e.stopPropagation();
       if (draggedGroupId.value === groupId) return;
-      dropTarget.value = { type: "group-reorder", groupId, position };
+      const pos: DragPosition = zone === "after" ? "after" : "before";
+      dropTarget.value = { type: "group-reorder", groupId, position: pos };
       return;
     }
     if (!draggedId.value) return;
+    e.stopPropagation();
+    if (zone === "before" || zone === "after") {
+      dropTarget.value = { type: "group-reorder", groupId, position: zone };
+      return;
+    }
+    if (draggedItem.value?.groupId === groupId) return;
     dropTarget.value = { type: "group", groupId };
   }
 
@@ -176,7 +274,7 @@ export function useConfigListDrag(options: UseConfigListDragOptions) {
       return;
     }
     if (
-      draggedGroupId.value &&
+      (draggedGroupId.value || draggedId.value) &&
       options.listBodyRef.value &&
       relatedTarget &&
       options.listBodyRef.value.contains(relatedTarget)
@@ -191,66 +289,124 @@ export function useConfigListDrag(options: UseConfigListDragOptions) {
     }
   }
 
-  function handleDropOnGroup(e: DragEvent, groupId: string, position: DragPosition): void {
+  function handleDropOnGroup(e: DragEvent, groupId: string, zone: GroupDropZone): void {
     e.preventDefault();
     if (draggedGroupId.value) {
       e.stopPropagation();
       if (draggedGroupId.value !== groupId) {
-        options.onReorderGroup({ sourceId: draggedGroupId.value, targetId: groupId, position });
+        const pos: DragPosition = zone === "after" ? "after" : "before";
+        dispatchRootReorder(
+          { type: "group", id: draggedGroupId.value },
+          { type: "group", id: groupId },
+          pos
+        );
       }
       cleanupDrag();
       return;
     }
     const sourceId = draggedId.value || e.dataTransfer?.getData("text/plain");
     if (sourceId) {
-      options.onMoveToGroup({ configId: sourceId, groupId });
-      const targetGroup = options.groups().find((g) => g.id === groupId);
-      if (targetGroup?.collapsed) {
-        options.onSetGroupCollapsed({ groupId, collapsed: false });
+      e.stopPropagation();
+      if (zone === "before" || zone === "after") {
+        dispatchRootReorder(
+          { type: "item", id: sourceId },
+          { type: "group", id: groupId },
+          zone
+        );
+      } else if (draggedItem.value?.groupId !== groupId) {
+        options.onMoveToGroup({ configId: sourceId, groupId });
+        const targetGroup = options.groups().find((g) => g.id === groupId);
+        if (targetGroup?.collapsed) {
+          options.onSetGroupCollapsed({ groupId, collapsed: false });
+        }
       }
     }
     cleanupDrag();
   }
 
   function handleDragOverListBody(e: DragEvent): void {
-    if (!draggedGroupId.value) return;
+    const activeSource: ConfigRootEntry | null = draggedGroupId.value
+      ? { type: "group", id: draggedGroupId.value }
+      : draggedId.value
+        ? { type: "item", id: draggedId.value }
+        : null;
+    if (!activeSource) return;
+
     e.preventDefault();
     if (e.dataTransfer) {
       e.dataTransfer.dropEffect = "move";
     }
-    const target = resolveGroupReorderTargetFromPoint(e.clientY);
-    if (target && target.groupId !== draggedGroupId.value) {
-      dropTarget.value = { type: "group-reorder", groupId: target.groupId, position: target.position };
-    } else if (dropTarget.value?.type === "group-reorder") {
+    const target = resolveRootReorderTargetFromPoint(e.clientY);
+    if (
+      target &&
+      !(target.entry.type === activeSource.type && target.entry.id === activeSource.id)
+    ) {
+      if (target.entry.type === "group") {
+        dropTarget.value = {
+          type: "group-reorder",
+          groupId: target.entry.id,
+          position: target.position,
+        };
+      } else {
+        dropTarget.value = {
+          type: "item",
+          id: target.entry.id,
+          position: target.position,
+        };
+      }
+    } else if (
+      dropTarget.value?.type === "group-reorder" ||
+      dropTarget.value?.type === "item"
+    ) {
       dropTarget.value = null;
     }
   }
 
   function handleDragLeaveListBody(e: DragEvent): void {
-    if (!draggedGroupId.value) return;
+    if (!draggedGroupId.value && !draggedId.value) return;
     const currentTarget = e.currentTarget as HTMLElement | null;
     const relatedTarget = e.relatedTarget as Node | null;
     if (currentTarget && relatedTarget && currentTarget.contains(relatedTarget)) {
       return;
     }
-    if (dropTarget.value?.type === "group-reorder") {
+    if (
+      dropTarget.value?.type === "group-reorder" ||
+      dropTarget.value?.type === "item" ||
+      dropTarget.value?.type === "group"
+    ) {
       dropTarget.value = null;
     }
   }
 
   function handleDropOnListBody(e: DragEvent): void {
-    if (!draggedGroupId.value) return;
+    const activeSource: ConfigRootEntry | null = draggedGroupId.value
+      ? { type: "group", id: draggedGroupId.value }
+      : draggedId.value
+        ? { type: "item", id: draggedId.value }
+        : null;
+    if (!activeSource) return;
+
     e.preventDefault();
-    const target =
-      dropTarget.value?.type === "group-reorder"
-        ? { groupId: dropTarget.value.groupId, position: dropTarget.value.position }
-        : resolveGroupReorderTargetFromPoint(e.clientY);
-    if (target && target.groupId !== draggedGroupId.value) {
-      options.onReorderGroup({
-        sourceId: draggedGroupId.value,
-        targetId: target.groupId,
-        position: target.position,
-      });
+    let target: { entry: ConfigRootEntry; position: DragPosition } | null = null;
+    if (dropTarget.value?.type === "group-reorder") {
+      target = {
+        entry: { type: "group", id: dropTarget.value.groupId },
+        position: dropTarget.value.position,
+      };
+    } else if (dropTarget.value?.type === "item" && isRootConfigItem(dropTarget.value.id)) {
+      target = {
+        entry: { type: "item", id: dropTarget.value.id },
+        position: dropTarget.value.position,
+      };
+    } else {
+      target = resolveRootReorderTargetFromPoint(e.clientY);
+    }
+
+    if (
+      target &&
+      !(target.entry.type === activeSource.type && target.entry.id === activeSource.id)
+    ) {
+      dispatchRootReorder(activeSource, target.entry, target.position);
     }
     cleanupDrag();
   }

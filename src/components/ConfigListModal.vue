@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from "vue";
-import type { ConfigGroup, ConfigItem } from "../types";
+import type { ConfigGroup, ConfigItem, ConfigRootEntry } from "../types";
 import ConfigModalHeader from "./config-list/ConfigModalHeader.vue";
 import ConfigListToolbar from "./config-list/ConfigListToolbar.vue";
 import ConfigCreateGroupBar from "./config-list/ConfigCreateGroupBar.vue";
@@ -18,12 +18,14 @@ const props = withDefaults(
     isOpen: boolean;
     configs: ConfigItem[];
     groups?: ConfigGroup[];
+    rootOrder?: ConfigRootEntry[];
     activeConfigId: string | null;
     canSaveCurrent?: boolean;
     isCurrentRunning?: boolean;
   }>(),
   {
     groups: () => [],
+    rootOrder: () => [],
     canSaveCurrent: false,
     isCurrentRunning: undefined,
   }
@@ -47,6 +49,10 @@ const emit = defineEmits<{
   (e: "toggleAllGroups", collapsed: boolean): void;
   (e: "moveToGroup", payload: { configId: string; groupId: string | null }): void;
   (e: "reorderGroup", payload: { sourceId: string; targetId: string; position: "before" | "after" }): void;
+  (
+    e: "reorderRoot",
+    payload: { source: ConfigRootEntry; target: ConfigRootEntry; position: "before" | "after" }
+  ): void;
 }>();
 
 const { showToast } = useToast();
@@ -100,13 +106,20 @@ const {
   onSwapItem: (payload) => emit("swap", payload),
   onMoveToGroup: (payload) => emit("moveToGroup", payload),
   onSetGroupCollapsed: (payload) => emit("setGroupCollapsed", payload),
+  onReorderRoot: (payload) => emit("reorderRoot", payload),
   onReorderGroup: (payload) => emit("reorderGroup", payload),
 });
 
 const viewModel = computed(() => {
-  return buildConfigListViewModel(props.configs, props.groups, props.activeConfigId, {
-    query: searchQuery.value,
-  });
+  return buildConfigListViewModel(
+    props.configs,
+    props.groups,
+    props.activeConfigId,
+    {
+      query: searchQuery.value,
+    },
+    props.rootOrder
+  );
 });
 
 const hasGroups = computed(() => props.groups.length > 0);
@@ -198,86 +211,72 @@ function handleQuickApply(item: ConfigItem): void {
             @cancel="isCreatingGroup = false"
           />
 
-          <!-- 分组与配置列表 -->
+          <!-- 分组与配置列表（支持根级混合自由排序） -->
           <div v-if="!showEmptyState" class="config-sections-container">
-            <!-- 分组列表 -->
-            <ConfigGroupSection
-              v-for="section in viewModel.groupSections"
-              :key="section.group.id"
-              :group="section.group"
-              :item-count="section.items.length"
-              :total-count="section.totalCount"
-              :collapsed="section.effectiveCollapsed"
-              :has-active-config="section.hasActiveConfig"
-              :is-drop-target="dropTarget?.type === 'group' && dropTarget.groupId === section.group.id"
-              :is-filtering="viewModel.isFiltering"
-              :is-dragging-config="Boolean(draggedId)"
-              :is-dragging="draggedGroupId === section.group.id"
-              :is-dragging-group="Boolean(draggedGroupId)"
-              :drag-over-position="
-                dropTarget?.type === 'group-reorder' && dropTarget.groupId === section.group.id
-                  ? dropTarget.position
-                  : null
-              "
-              @toggle="emit('toggleGroup', section.group.id)"
-              @rename="(groupId, name) => emit('renameGroup', { groupId, name })"
-              @delete="emit('deleteGroup', $event)"
-              @dragstart-group="handleDragStartGroup"
-              @dragend-group="cleanupDrag"
-              @dragover-group="handleDragOverGroup"
-              @dragenter-group="handleDragEnterGroup"
-              @dragleave-group="handleDragLeaveGroup"
-              @drop-group="handleDropOnGroup"
-            >
-              <ConfigCardItem
-                v-for="item in section.items"
-                :key="item.id"
-                :item="item"
-                :is-active="item.id === activeConfigId"
-                :is-switch-disabled="isTestRunning"
-                :is-dragging="draggedId === item.id"
+            <template v-for="node in viewModel.rootNodes" :key="node.key">
+              <ConfigGroupSection
+                v-if="node.type === 'group'"
+                :group="node.section.group"
+                :item-count="node.section.items.length"
+                :total-count="node.section.totalCount"
+                :collapsed="node.section.effectiveCollapsed"
+                :has-active-config="node.section.hasActiveConfig"
+                :is-drop-target="dropTarget?.type === 'group' && dropTarget.groupId === node.section.group.id"
+                :is-filtering="viewModel.isFiltering"
+                :is-dragging-config="Boolean(draggedId)"
+                :is-dragging="draggedGroupId === node.section.group.id"
+                :is-dragging-group="Boolean(draggedGroupId)"
                 :drag-over-position="
-                  dropTarget?.type === 'item' && dropTarget.id === item.id
+                  dropTarget?.type === 'group-reorder' && dropTarget.groupId === node.section.group.id
                     ? dropTarget.position
                     : null
                 "
-                @apply="handleApplyItem"
-                @quick-apply="handleQuickApply"
-                @switch-blocked="showSwitchBlockedTip"
-                @open-edit="emit('openEdit', $event)"
-                @duplicate="emit('duplicate', $event)"
-                @delete="emit('delete', $event)"
-                @dragstart="handleDragStart"
-                @dragover="handleDragOverItem"
-                @dragenter="handleDragEnterItem"
-                @dragleave="handleDragLeaveItem"
-                @drop="handleDropOnItem"
-                @dragend="cleanupDrag"
-              />
-            </ConfigGroupSection>
+                @toggle="emit('toggleGroup', node.section.group.id)"
+                @rename="(groupId, name) => emit('renameGroup', { groupId, name })"
+                @delete="emit('deleteGroup', $event)"
+                @dragstart-group="handleDragStartGroup"
+                @dragend-group="cleanupDrag"
+                @dragover-group="handleDragOverGroup"
+                @dragenter-group="handleDragEnterGroup"
+                @dragleave-group="handleDragLeaveGroup"
+                @drop-group="handleDropOnGroup"
+              >
+                <ConfigCardItem
+                  v-for="item in node.section.items"
+                  :key="item.id"
+                  :item="item"
+                  :is-active="item.id === activeConfigId"
+                  :is-switch-disabled="isTestRunning"
+                  :is-dragging="draggedId === item.id"
+                  :drag-over-position="
+                    dropTarget?.type === 'item' && dropTarget.id === item.id
+                      ? dropTarget.position
+                      : null
+                  "
+                  @apply="handleApplyItem"
+                  @quick-apply="handleQuickApply"
+                  @switch-blocked="showSwitchBlockedTip"
+                  @open-edit="emit('openEdit', $event)"
+                  @duplicate="emit('duplicate', $event)"
+                  @delete="emit('delete', $event)"
+                  @dragstart="handleDragStart"
+                  @dragover="handleDragOverItem"
+                  @dragenter="handleDragEnterItem"
+                  @dragleave="handleDragLeaveItem"
+                  @drop="handleDropOnItem"
+                  @dragend="cleanupDrag"
+                />
+              </ConfigGroupSection>
 
-            <!-- 无分组配置：直接平铺展示在根目录下（存在分组时也支持拖入以移出分组） -->
-            <div
-              v-if="viewModel.ungroupedItems.length > 0"
-              class="config-cards-container"
-              :class="{
-                'is-drop-target':
-                  hasGroups && isDraggingGroupedConfig && dropTarget?.type === 'ungrouped',
-              }"
-              @dragover="hasGroups && isDraggingGroupedConfig ? handleDragOverUngrouped($event) : undefined"
-              @dragenter="hasGroups && isDraggingGroupedConfig ? handleDragEnterUngrouped($event) : undefined"
-              @dragleave="hasGroups && isDraggingGroupedConfig ? handleDragLeaveUngrouped($event) : undefined"
-              @drop="hasGroups && isDraggingGroupedConfig ? handleDropOnUngrouped($event) : undefined"
-            >
               <ConfigCardItem
-                v-for="item in viewModel.ungroupedItems"
-                :key="item.id"
-                :item="item"
-                :is-active="item.id === activeConfigId"
+                v-else
+                :item="node.item"
+                :is-active="node.item.id === activeConfigId"
+                :is-root-item="true"
                 :is-switch-disabled="isTestRunning"
-                :is-dragging="draggedId === item.id"
+                :is-dragging="draggedId === node.item.id"
                 :drag-over-position="
-                  dropTarget?.type === 'item' && dropTarget.id === item.id
+                  dropTarget?.type === 'item' && dropTarget.id === node.item.id
                     ? dropTarget.position
                     : null
                 "
@@ -294,17 +293,17 @@ function handleQuickApply(item: ConfigItem): void {
                 @drop="handleDropOnItem"
                 @dragend="cleanupDrag"
               />
-            </div>
+            </template>
 
             <!-- 当存在分组且当前根目录无配置，但正在拖动组内配置时，显现底部的移出拖放区 -->
             <div
               v-if="hasGroups && viewModel.ungroupedItems.length === 0 && isDraggingGroupedConfig"
               class="ungrouped-dropzone"
               :class="{ 'is-drop-target': dropTarget?.type === 'ungrouped' }"
-              @dragover="handleDragOverUngrouped"
-              @dragenter="handleDragEnterUngrouped"
+              @dragover.stop="handleDragOverUngrouped"
+              @dragenter.stop="handleDragEnterUngrouped"
               @dragleave="handleDragLeaveUngrouped"
-              @drop="handleDropOnUngrouped"
+              @drop.stop="handleDropOnUngrouped"
             >
               <Inbox :size="15" />
               <span>拖放到此处移出分组</span>
@@ -368,20 +367,7 @@ function handleQuickApply(item: ConfigItem): void {
 .config-sections-container {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-}
-
-.config-cards-container {
-  display: flex;
-  flex-direction: column;
   gap: 10px;
-  border-radius: var(--radius-md);
-  transition: background var(--transition-fast), box-shadow var(--transition-fast);
-
-  &.is-drop-target {
-    background: rgba(var(--accent-rgb), 0.08);
-    box-shadow: 0 0 0 1px rgba(var(--accent-rgb), 0.3);
-  }
 }
 
 .ungrouped-dropzone {
