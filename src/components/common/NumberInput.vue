@@ -159,6 +159,11 @@ function handleStep(direction: 1 | -1): void {
     color: var(--text-placeholder);
   }
 
+  &:disabled {
+    opacity: 1;
+    color: var(--text-primary);
+  }
+
   &::-webkit-outer-spin-button,
   &::-webkit-inner-spin-button {
     margin: 0;

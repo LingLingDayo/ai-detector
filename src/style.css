@@ -16,7 +16,6 @@
   --bg-control: rgba(30, 41, 59, 0.5);
   --bg-control-strong: rgba(30, 41, 59, 0.6);
   --bg-control-hover: rgba(30, 41, 59, 0.9);
-  --bg-input-disabled: rgba(15, 23, 42, 0.45);
   --bg-row: rgba(255, 255, 255, 0.025);
   --bg-solid: #101726;
   --bg-solid-soft: #0f141d;
@@ -169,7 +168,6 @@
   --bg-control: #f1f5f9;
   --bg-control-strong: #e8eef6;
   --bg-control-hover: #e2e8f0;
-  --bg-input-disabled: #f1f5f9;
   --bg-row: rgba(15, 23, 42, 0.02);
   --bg-solid: #ffffff;
   --bg-solid-soft: #f8fafc;
@@ -286,7 +284,6 @@
   --bg-control: #333333;
   --bg-control-strong: #383838;
   --bg-control-hover: #4d4d4d;
-  --bg-input-disabled: #1e1e1e;
   --bg-row: rgba(255, 255, 255, 0.035);
   --bg-solid: #232323;
   --bg-solid-soft: #181818;
@@ -604,11 +601,11 @@ input[type="text"]:disabled,
 input[type="url"]:disabled,
 input[type="password"]:disabled,
 input[type="number"]:disabled {
-  background: var(--bg-input-disabled);
+  background: var(--bg-input);
   border-color: var(--border-subtle);
-  color: var(--text-muted);
+  color: var(--text-primary);
   cursor: not-allowed;
-  opacity: 0.65;
+  opacity: 0.5;
 }
 
 input::placeholder {

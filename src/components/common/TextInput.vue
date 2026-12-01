@@ -135,5 +135,10 @@ function handleBlur(): void {
   &::placeholder {
     color: var(--text-placeholder);
   }
+
+  &:disabled {
+    opacity: 1;
+    color: var(--text-primary);
+  }
 }
 </style>
