@@ -48,7 +48,7 @@ function handleToggle(): void {
   padding: 2px;
   border: 1px solid var(--border-subtle);
   border-radius: 999px;
-  background: var(--bg-segmented);
+  background: var(--bg-toggle-track);
   cursor: pointer;
   transition: background var(--transition-fast), border-color var(--transition-fast);
 

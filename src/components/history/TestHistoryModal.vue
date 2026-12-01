@@ -487,6 +487,7 @@ async function handleDeleteConnection(id: string): Promise<void> {
   padding: 3px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-segmented);
 
   .tab-btn {
     display: inline-flex;
@@ -514,7 +515,7 @@ async function handleDeleteConnection(id: string): Promise<void> {
 
     &:hover:not(.active) {
       color: var(--text-body);
-      background: var(--overlay-weak);
+      background: var(--bg-segment-hover);
     }
 
     &.active {

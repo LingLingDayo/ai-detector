@@ -37,6 +37,12 @@ const emit = defineEmits<{
   (e: "change", value: string): void;
 }>();
 
+function isDividerHidden(index: number): boolean {
+  const prev = props.options[index - 1];
+  const curr = props.options[index];
+  return prev?.value === props.modelValue || curr?.value === props.modelValue;
+}
+
 function handleSelect(option: SegmentedOption): void {
   if (props.disabled || option.disabled || option.value === props.modelValue) return;
   emit("update:modelValue", option.value);
@@ -64,6 +70,7 @@ function handleSelect(option: SegmentedOption): void {
       <span
         v-if="showDividers && index > 0"
         class="segment-divider"
+        :class="{ 'is-hidden': isDividerHidden(index) }"
         aria-hidden="true"
       ></span>
       <button
@@ -105,6 +112,7 @@ function handleSelect(option: SegmentedOption): void {
   background: var(--bg-segmented);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-segmented);
 
   &.is-inline {
     width: auto;
@@ -152,7 +160,7 @@ function handleSelect(option: SegmentedOption): void {
 
     &:hover:not(:disabled):not(.active) {
       color: var(--text-primary);
-      background: var(--overlay-weak);
+      background: var(--bg-segment-hover);
     }
 
     &.active {
@@ -175,8 +183,18 @@ function handleSelect(option: SegmentedOption): void {
     height: 12px;
     align-self: center;
     border-radius: 1px;
-    background: rgba(148, 163, 184, 0.22);
+    background: var(--segmented-divider);
     pointer-events: none;
+    transition: opacity var(--transition-fast);
+
+    &.is-hidden {
+      opacity: 0;
+    }
+  }
+
+  .segment:hover:not(:disabled) + .segment-divider,
+  .segment-divider:has(+ .segment:hover:not(:disabled)) {
+    opacity: 0;
   }
 
   &.size-sm {
