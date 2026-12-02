@@ -26,6 +26,7 @@ const props = withDefaults(
     svgCopied: boolean;
     disabled?: boolean;
     gifAvailable?: boolean;
+    isAnimated?: boolean;
   }>(),
   {
     isGenerating: false,
@@ -39,6 +40,7 @@ const props = withDefaults(
     bgTheme: "dark",
     disabled: false,
     gifAvailable: false,
+    isAnimated: false,
   }
 );
 
@@ -143,6 +145,7 @@ function toggleBgTheme(): void {
         :content-type="contentType"
         :disabled="disabled"
         :gif-available="gifAvailable"
+        :is-animated="isAnimated"
         @download="emit('download', $event)"
       />
 

@@ -9,8 +9,9 @@ const props = withDefaults(
     disabled?: boolean;
     gifAvailable?: boolean;
     iconOnly?: boolean;
+    isAnimated?: boolean;
   }>(),
-  { contentType: "svg", disabled: false, gifAvailable: false, iconOnly: false }
+  { contentType: "svg", disabled: false, gifAvailable: false, iconOnly: false, isAnimated: true }
 );
 
 const emit = defineEmits<{
@@ -85,6 +86,15 @@ function toggleMenu(): void {
   else openMenu();
 }
 
+function handleTriggerClick(): void {
+  if (props.disabled) return;
+  if (!props.isAnimated) {
+    emit("download", props.contentType);
+    return;
+  }
+  toggleMenu();
+}
+
 function selectFormat(format: PelicanDownloadFormat): void {
   if (props.disabled || options.value.find((option) => option.format === format)?.disabled) return;
   closeMenu(true);
@@ -108,6 +118,14 @@ function handleMenuKeydown(event: KeyboardEvent): void {
 
 function handleTriggerKeydown(event: KeyboardEvent): void {
   if (props.disabled) return;
+  if (!props.isAnimated) {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      event.stopPropagation();
+      emit("download", props.contentType);
+    }
+    return;
+  }
   if (isOpen.value) {
     handleMenuKeydown(event);
     return;
@@ -150,7 +168,7 @@ function handleWindowBlur(): void {
   closeMenu();
 }
 
-watch(() => [props.disabled, props.contentType], () => closeMenu());
+watch(() => [props.disabled, props.contentType, props.isAnimated], () => closeMenu());
 watch(isOpen, (open) => emit("open-change", open));
 
 onMounted(() => {
@@ -179,14 +197,14 @@ onUnmounted(() => {
     ref="triggerRef"
     type="button"
     class="download-trigger"
-    :class="{ 'is-open': isOpen, 'is-icon-only': iconOnly }"
+    :class="{ 'is-open': isOpen && isAnimated, 'is-icon-only': iconOnly }"
     :disabled="disabled"
-    aria-haspopup="menu"
-    :aria-expanded="isOpen"
-    :aria-controls="isOpen ? menuId : undefined"
-    :aria-label="iconOnly ? (disabled ? '正在生成下载文件' : '下载图片文件') : undefined"
-    :title="disabled ? '正在生成下载文件' : '选择下载格式'"
-    @click="toggleMenu"
+    :aria-haspopup="isAnimated ? 'menu' : undefined"
+    :aria-expanded="isAnimated ? isOpen : undefined"
+    :aria-controls="isAnimated && isOpen ? menuId : undefined"
+    :aria-label="iconOnly ? (disabled ? '正在生成下载文件' : isAnimated ? '下载图片文件' : `下载 ${contentType.toUpperCase()} 文件`) : undefined"
+    :title="disabled ? '正在生成下载文件' : isAnimated ? '选择下载格式' : `下载 ${contentType.toUpperCase()} 文件`"
+    @click="handleTriggerClick"
     @keydown="handleTriggerKeydown"
     @focusout="handleFocusOut"
   >
@@ -196,7 +214,7 @@ onUnmounted(() => {
   </button>
   <Teleport to="body">
     <div
-      v-if="isOpen"
+      v-if="isOpen && isAnimated"
       :id="menuId"
       ref="menuRef"
       class="pelican-download-menu"

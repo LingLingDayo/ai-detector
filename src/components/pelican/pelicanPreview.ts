@@ -7,6 +7,29 @@ import { extractSvgBlock } from "../../utils/svgExtract";
 export type { PelicanFitMode } from "./pelicanSvgNormalizer";
 export type PelicanContentType = "svg" | "html";
 
+export const PELICAN_ANIMATION_STATE_MESSAGE = "pelican:animation-state";
+
+/**
+ * 为鹈鹕图形内容生成确定性指纹键，供跨组件共享 iframe 动效检测结果。
+ */
+export function getPelicanAnimationKey(
+  contentType: PelicanContentType,
+  content: string
+): string {
+  const trimmed = content.trim();
+  if (!trimmed) return "";
+
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b1;
+  for (let i = 0; i < trimmed.length; i++) {
+    const code = trimmed.charCodeAt(i);
+    h1 ^= code;
+    h1 = Math.imul(h1, 0x01000193) >>> 0;
+    h2 = (Math.imul(h2 ^ (code + i), 0x85ebca6b) >>> 0);
+  }
+  return `${contentType}:${trimmed.length}:${h1.toString(36)}:${h2.toString(36)}`;
+}
+
 /**
  * 智能判定鹈鹕测试项的展现类型
  */
@@ -57,7 +80,8 @@ export function extractPureSvg(rawContent: string): string {
 export function buildSvgPreviewDocument(
   rawContent: string,
   colorScheme: "dark" | "light" = "dark",
-  fitMode: PelicanFitMode = "contain"
+  fitMode: PelicanFitMode = "contain",
+  probeId?: string
 ): string {
   const pureSvg = extractPureSvg(rawContent);
   const normalizedSvg = normalizeSvgForDisplay(pureSvg, fitMode);
@@ -98,7 +122,7 @@ export function buildSvgPreviewDocument(
       margin: 0 auto;
     }
   </style>
-  ${createFitViewportScript(fitMode, true)}
+  ${createFitViewportScript(fitMode, true, probeId)}
 </head>
 <body>${normalizedSvg}</body>
 </html>`;
@@ -106,18 +130,102 @@ export function buildSvgPreviewDocument(
 
 export function createFitViewportScript(
   fitMode: PelicanFitMode = "contain",
-  isSvgDocument = false
+  isSvgDocument = false,
+  probeId?: string
 ): string {
   const isCover = fitMode === "cover";
   const rootPar = isCover ? "xMidYMid slice" : "xMidYMid meet";
+  const safeProbeId = probeId ? JSON.stringify(probeId) : "''";
   return `
 <script id="__pelican_fit_viewport_script">
 (function() {
   var FIT_MODE = ${isCover ? "'cover'" : "'contain'"};
   var IS_SVG_DOC = ${isSvgDocument ? "true" : "false"};
   var ROOT_PAR = '${rootPar}';
+  var PROBE_ID = ${safeProbeId};
+  var nativeSetTimeout = typeof window.setTimeout === 'function' ? window.setTimeout.bind(window) : null;
   var lastVw = 0;
   var lastVh = 0;
+
+  if (PROBE_ID) {
+    var reportedAnimated = null;
+    var rafCount = 0;
+    var timeoutCount = 0;
+
+    function reportAnimated(isAnimated) {
+      if (reportedAnimated === true) return;
+      if (reportedAnimated === isAnimated) return;
+      reportedAnimated = isAnimated;
+      try {
+        if (window.parent && window.parent !== window && typeof window.parent.postMessage === 'function') {
+          window.parent.postMessage({
+            type: '${PELICAN_ANIMATION_STATE_MESSAGE}',
+            probeId: PROBE_ID,
+            isAnimated: isAnimated
+          }, '*');
+        }
+      } catch (e) {}
+    }
+
+    function inspectDomAnimations() {
+      if (reportedAnimated === true) return;
+      try {
+        if (document.querySelector('animate, animateTransform, animateMotion, set, video')) {
+          reportAnimated(true);
+          return;
+        }
+        if (typeof document.getAnimations === 'function' && document.getAnimations().length > 0) {
+          reportAnimated(true);
+          return;
+        }
+      } catch (e) {}
+      reportAnimated(false);
+    }
+
+    if (typeof window.requestAnimationFrame === 'function') {
+      var nativeRaf = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = function(cb) {
+        rafCount++;
+        if (rafCount >= 2) reportAnimated(true);
+        return nativeRaf(cb);
+      };
+    }
+
+    if (typeof window.setInterval === 'function') {
+      var nativeSetInterval = window.setInterval.bind(window);
+      window.setInterval = function() {
+        reportAnimated(true);
+        return nativeSetInterval.apply(window, arguments);
+      };
+    }
+
+    if (nativeSetTimeout) {
+      window.setTimeout = function() {
+        timeoutCount++;
+        if (timeoutCount >= 2) reportAnimated(true);
+        return nativeSetTimeout.apply(window, arguments);
+      };
+    }
+
+    if (typeof Element !== 'undefined' && Element.prototype && typeof Element.prototype.animate === 'function') {
+      var nativeElementAnimate = Element.prototype.animate;
+      Element.prototype.animate = function() {
+        reportAnimated(true);
+        return nativeElementAnimate.apply(this, arguments);
+      };
+    }
+
+    window.addEventListener('load', function() {
+      inspectDomAnimations();
+      if (nativeSetTimeout) {
+        nativeSetTimeout(inspectDomAnimations, 150);
+        nativeSetTimeout(inspectDomAnimations, 500);
+      }
+    });
+    if (document.readyState === 'complete' || document.readyState === 'interactive') {
+      if (nativeSetTimeout) nativeSetTimeout(inspectDomAnimations, 50);
+    }
+  }
 
   function parseRgba(bg) {
     if (!bg || bg === 'transparent') return null;
@@ -335,8 +443,10 @@ export function createFitViewportScript(
 
   window.addEventListener('load', function() {
     fitContent();
-    setTimeout(fitContent, 120);
-    setTimeout(fitContent, 400);
+    if (nativeSetTimeout) {
+      nativeSetTimeout(fitContent, 120);
+      nativeSetTimeout(fitContent, 400);
+    }
   });
   window.addEventListener('resize', fitContent);
   if (typeof ResizeObserver !== 'undefined' && document.documentElement) {
@@ -349,7 +459,7 @@ export function createFitViewportScript(
     }).observe(document.documentElement);
   }
   if (document.readyState === 'complete' || document.readyState === 'interactive') {
-    setTimeout(fitContent, 0);
+    if (nativeSetTimeout) nativeSetTimeout(fitContent, 0);
   }
 })();
 </script>
@@ -366,7 +476,8 @@ export const FIT_VIEWPORT_SCRIPT = createFitViewportScript("contain", false);
 export function buildHtmlPreviewDocument(
   rawContent: string,
   colorScheme: "dark" | "light" = "dark",
-  fitMode: PelicanFitMode = "contain"
+  fitMode: PelicanFitMode = "contain",
+  probeId?: string
 ): string {
   if (!rawContent) return "";
   const trimmed = rawContent.trim();
@@ -414,7 +525,7 @@ export function buildHtmlPreviewDocument(
     object-fit: ${fitMode === "cover" ? "cover" : "contain"};
   }
 </style>
-${createFitViewportScript(fitMode, false)}
+${createFitViewportScript(fitMode, false, probeId)}
 `;
 
   // 1. 如果已包含完整 HTML 文档，注入样式到 head（若无 head 则补到 html 起始标签后）
@@ -539,11 +650,12 @@ export function buildPelicanPreviewDocument(
     content: string;
   },
   colorScheme: "dark" | "light" = "dark",
-  fitMode: PelicanFitMode = "contain"
+  fitMode: PelicanFitMode = "contain",
+  probeId?: string
 ): string {
   const type = resolvePelicanContentType(item.contentType, item.content);
   if (type === "html") {
-    return buildHtmlPreviewDocument(item.content, colorScheme, fitMode);
+    return buildHtmlPreviewDocument(item.content, colorScheme, fitMode, probeId);
   }
-  return buildSvgPreviewDocument(item.content, colorScheme, fitMode);
+  return buildSvgPreviewDocument(item.content, colorScheme, fitMode, probeId);
 }

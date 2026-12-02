@@ -12,6 +12,7 @@ import PelicanDownloadMenu from "../pelican/PelicanDownloadMenu.vue";
 import {
   resolvePelicanContentType,
   buildPelicanPreviewDocument,
+  getPelicanAnimationKey,
 } from "../pelican/pelicanPreview";
 import { canExportPelicanGif } from "../../services/pelicanGif";
 import type { PelicanDownloadFormat } from "../../services/pelicanExportTypes";
@@ -136,9 +137,17 @@ function handleMenuOpenChange(id: string, isOpen: boolean): void {
   }
 }
 
+function getItemContentType(item: PelicanHistoryItem) {
+  return resolvePelicanContentType(item.contentType, item.content);
+}
+
+function getItemProbeKey(item: PelicanHistoryItem): string {
+  return getPelicanAnimationKey(getItemContentType(item), item.content);
+}
+
 async function handleDownloadPelican(item: PelicanHistoryItem, format: PelicanDownloadFormat): Promise<void> {
   if (pelicanExportStore.isExporting) return;
-  const contentType = resolvePelicanContentType(item.contentType, item.content);
+  const contentType = getItemContentType(item);
   await pelicanExportStore.exportFile({
     content: item.content,
     contentType,
@@ -209,7 +218,7 @@ async function handleCopyPelican(item: PelicanHistoryItem): Promise<void> {
               'is-html-frame': resolvePelicanContentType(item.contentType, item.content) === 'html',
               'svg-frame': true,
             }"
-            :srcdoc="buildPelicanPreviewDocument(item, pelicanStore.bgTheme, 'cover')"
+            :srcdoc="buildPelicanPreviewDocument(item, pelicanStore.bgTheme, 'cover', getItemProbeKey(item))"
             sandbox="allow-scripts allow-same-origin"
             scrolling="no"
             tabindex="-1"
@@ -260,9 +269,10 @@ async function handleCopyPelican(item: PelicanHistoryItem): Promise<void> {
               <Copy :size="12" />
             </button>
             <PelicanDownloadMenu
-              :content-type="resolvePelicanContentType(item.contentType, item.content)"
+              :content-type="getItemContentType(item)"
               :disabled="pelicanExportStore.isExporting"
               :gif-available="gifAvailable"
+              :is-animated="pelicanExportStore.isContentAnimated(getItemContentType(item), item.content)"
               icon-only
               @open-change="handleMenuOpenChange(item.id, $event)"
               @download="handleDownloadPelican(item, $event)"

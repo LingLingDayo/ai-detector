@@ -7,6 +7,7 @@ import type { PelicanDownloadFormat } from "../services/pelicanExportTypes";
 import { canExportPelicanGif } from "../services/pelicanGif";
 import { DEFAULT_PELICAN_PROMPT, type PelicanContentType, hasExtraneousText } from "../stores/pelicanTest";
 import type { PelicanCustomPreset } from "../data/pelicanPresets";
+import { resolvePelicanContentType } from "./pelican/pelicanPreview";
 import PelicanHeader from "./pelican/PelicanHeader.vue";
 import PelicanPromptBox from "./pelican/PelicanPromptBox.vue";
 import PelicanStatusBar from "./pelican/PelicanStatusBar.vue";
@@ -122,6 +123,14 @@ function scrollToBottom(): void {
 
 const displayContent = computed(() => props.content || props.svg || "");
 
+const resolvedContentType = computed(() =>
+  resolvePelicanContentType(props.contentType, displayContent.value)
+);
+
+const isAnimated = computed(() =>
+  pelicanExportStore.isContentAnimated(resolvedContentType.value, displayContent.value)
+);
+
 const shouldShowRawResponse = computed(() => {
   if (props.isRunning || !displayContent.value || !props.rawText) {
     return false;
@@ -182,6 +191,7 @@ async function handleDownloadContent(format: PelicanDownloadFormat): Promise<voi
       :svg-copied="svgCopied"
       :disabled="pelicanExportStore.isExporting"
       :gif-available="gifAvailable"
+      :is-animated="isAnimated"
       @update:bg-theme="pelicanStore.setBgTheme"
       @update:show-code="pelicanStore.setShowCode"
       @copy-svg="handleCopyContent"

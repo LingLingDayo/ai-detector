@@ -131,10 +131,10 @@ async function click(target: TestElement): Promise<void> {
   await nextTick();
 }
 
-function mountMenu(initialProps: { contentType?: "svg" | "html"; disabled?: boolean; gifAvailable?: boolean; iconOnly?: boolean } = {}) {
+function mountMenu(initialProps: { contentType?: "svg" | "html"; disabled?: boolean; gifAvailable?: boolean; iconOnly?: boolean; isAnimated?: boolean } = {}) {
   const downloads: string[] = [];
   const openStates: boolean[] = [];
-  const props = reactive({ contentType: "svg" as "svg" | "html", disabled: false, gifAvailable: true, iconOnly: false, ...initialProps });
+  const props = reactive({ contentType: "svg" as "svg" | "html", disabled: false, gifAvailable: true, iconOnly: false, isAnimated: true, ...initialProps });
   const renderer = createRenderer<TestElement, TestElement>({
     createElement: (tag) => {
       const element = new TestElement(tag);
@@ -170,7 +170,7 @@ function mountMenu(initialProps: { contentType?: "svg" | "html"; disabled?: bool
   })));
   app.mount(root);
   apps.push(app);
-  const trigger = root.querySelector('[aria-haspopup="menu"]')!;
+  const trigger = root.querySelector("button")!;
   return { app, root, trigger, props, downloads, openStates };
 }
 
@@ -346,6 +346,41 @@ describe("鹈鹕下载格式菜单", () => {
     await click(menuItems()[1]);
     expect(downloads).toEqual(["gif"]);
     expect(openStates).toEqual([true, false]);
+  });
+
+  it("静态内容点击或键盘触发时跳过格式列表直接下载原文件", async () => {
+    const { trigger, downloads, openStates, props } = mountMenu({ isAnimated: false, contentType: "svg" });
+
+    expect(trigger.props["aria-haspopup"]).toBeUndefined();
+    expect(trigger.props.title).toBe("下载 SVG 文件");
+
+    await click(trigger);
+    expect(downloads).toEqual(["svg"]);
+    expect(getMenu()).toBeNull();
+    expect(openStates).toEqual([]);
+
+    props.contentType = "html";
+    await nextTick();
+    expect(trigger.props.title).toBe("下载 HTML 文件");
+
+    dispatchKey(trigger, "ArrowDown");
+    await nextTick();
+    expect(getMenu()).toBeNull();
+
+    dispatchKey(trigger, "Enter");
+    await nextTick();
+    expect(downloads).toEqual(["svg", "html"]);
+    expect(getMenu()).toBeNull();
+  });
+
+  it("菜单打开期间内容切换为静态时自动收起浮层", async () => {
+    const { trigger, props } = mountMenu({ isAnimated: true });
+    await click(trigger);
+    expect(getMenu()).not.toBeNull();
+
+    props.isAnimated = false;
+    await nextTick();
+    expect(getMenu()).toBeNull();
   });
 
   it("卸载后移除浮层和全部全局监听器", async () => {

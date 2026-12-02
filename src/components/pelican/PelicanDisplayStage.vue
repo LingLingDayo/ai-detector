@@ -3,6 +3,7 @@ import { computed } from "vue";
 import type { PelicanContentType } from "../../stores/pelicanTest";
 import {
   buildPelicanPreviewDocument,
+  getPelicanAnimationKey,
   resolvePelicanContentType,
 } from "./pelicanPreview";
 
@@ -29,6 +30,12 @@ const resolvedContentType = computed(() =>
   resolvePelicanContentType(props.contentType, displayContent.value)
 );
 
+const probeKey = computed(() =>
+  displayContent.value
+    ? getPelicanAnimationKey(resolvedContentType.value, displayContent.value)
+    : ""
+);
+
 const previewDocument = computed(() => {
   if (!displayContent.value) return "";
   return buildPelicanPreviewDocument(
@@ -37,7 +44,8 @@ const previewDocument = computed(() => {
       content: displayContent.value,
     },
     props.bgTheme,
-    "contain"
+    "contain",
+    probeKey.value
   );
 });
 </script>

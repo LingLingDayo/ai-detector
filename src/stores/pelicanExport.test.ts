@@ -2,6 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
 import { usePelicanExportStore } from "./pelicanExport";
 import { useToastStore } from "./toast";
+import {
+  getPelicanAnimationKey,
+  PELICAN_ANIMATION_STATE_MESSAGE,
+} from "../components/pelican/pelicanPreview";
 
 const { record, save } = vi.hoisted(() => ({ record: vi.fn(), save: vi.fn() }));
 vi.mock("../services/pelicanGif", () => ({ recordPelicanGif: record }));
@@ -59,5 +63,55 @@ describe("一键下载任务", () => {
     expect(record).toHaveBeenCalledOnce();
     expect(save).toHaveBeenCalledOnce();
     expect(useToastStore().toastState).toMatchObject({ type: "success", title: "下载完成" });
+  });
+});
+
+describe("iframe 动效检测结果缓存", () => {
+  it("监听探针 message 事件缓存检测结果且保持单调不降级", () => {
+    const listeners = new Map<string, Set<(event: MessageEvent) => void>>();
+    const windowStub = {
+      addEventListener: vi.fn((type: string, fn: (event: MessageEvent) => void) => {
+        if (!listeners.has(type)) listeners.set(type, new Set());
+        listeners.get(type)!.add(fn);
+      }),
+      removeEventListener: vi.fn((type: string, fn: (event: MessageEvent) => void) => {
+        listeners.get(type)?.delete(fn);
+      }),
+    };
+    vi.stubGlobal("window", windowStub);
+
+    try {
+      const pinia = createPinia();
+      setActivePinia(pinia);
+      const store = usePelicanExportStore();
+      const content = "<svg><animate attributeName='x' dur='1s'/></svg>";
+      const probeId = getPelicanAnimationKey("svg", content);
+
+      expect(store.isContentAnimated("svg", content)).toBe(false);
+
+      const dispatchMsg = (data: unknown) => {
+        for (const fn of listeners.get("message") ?? []) {
+          fn({ data } as MessageEvent);
+        }
+      };
+
+      // 无关消息应被忽略
+      dispatchMsg({ type: "other:event", probeId, isAnimated: true });
+      expect(store.isContentAnimated("svg", content)).toBe(false);
+
+      // 首次上报静态
+      dispatchMsg({ type: PELICAN_ANIMATION_STATE_MESSAGE, probeId, isAnimated: false });
+      expect(store.isContentAnimated("svg", content)).toBe(false);
+
+      // 延迟动画触发后升级为动态
+      dispatchMsg({ type: PELICAN_ANIMATION_STATE_MESSAGE, probeId, isAnimated: true });
+      expect(store.isContentAnimated("svg", content)).toBe(true);
+
+      // 后续即使收到 false（如另一卡片重算初期）也不会降级
+      dispatchMsg({ type: PELICAN_ANIMATION_STATE_MESSAGE, probeId, isAnimated: false });
+      expect(store.isContentAnimated("svg", content)).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

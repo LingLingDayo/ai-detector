@@ -5,6 +5,9 @@ import {
   buildSvgPreviewDocument,
   buildHtmlPreviewDocument,
   buildPelicanPreviewDocument,
+  buildPelicanGifDocument,
+  getPelicanAnimationKey,
+  PELICAN_ANIMATION_STATE_MESSAGE,
 } from "./pelicanPreview";
 
 describe("pelicanPreview", () => {
@@ -168,6 +171,49 @@ describe("pelicanPreview", () => {
       expect(htmlCover).toContain("FIT_MODE = 'cover'");
       expect(htmlContain).toContain("object-fit: contain;");
       expect(htmlContain).toContain("FIT_MODE = 'contain'");
+    });
+  });
+
+  describe("getPelicanAnimationKey 与 iframe 动效探针", () => {
+    it("相同内容在去空白后生成确定性指纹键，空白内容返回空串", () => {
+      const k1 = getPelicanAnimationKey("svg", "  <svg><circle/></svg>  ");
+      const k2 = getPelicanAnimationKey("svg", "<svg><circle/></svg>");
+      const kHtml = getPelicanAnimationKey("html", "<svg><circle/></svg>");
+
+      expect(k1).not.toBe("");
+      expect(k1).toBe(k2);
+      expect(k1).not.toBe(kHtml);
+      expect(getPelicanAnimationKey("svg", "   \n  ")).toBe("");
+    });
+
+    it("传入 probeId 时激活探针并隔离 fitContent 自身的 nativeSetTimeout", () => {
+      const probeId = getPelicanAnimationKey("svg", "<svg><circle/></svg>");
+      const doc = buildPelicanPreviewDocument(
+        { contentType: "svg", content: "<svg><circle/></svg>" },
+        "dark",
+        "contain",
+        probeId
+      );
+
+      expect(doc).toContain(`var PROBE_ID = "${probeId}"`);
+      expect(doc).toContain(PELICAN_ANIMATION_STATE_MESSAGE);
+      expect(doc).toContain("nativeSetTimeout(fitContent, 120)");
+      expect(doc).toContain("nativeSetTimeout(fitContent, 400)");
+    });
+
+    it("未传 probeId 或构建离屏 GIF 文档时不激活探针", () => {
+      const previewWithoutProbe = buildPelicanPreviewDocument(
+        { contentType: "html", content: "<div>static</div>" },
+        "dark",
+        "contain"
+      );
+      const gifDoc = buildPelicanGifDocument(
+        { contentType: "svg", content: "<svg><circle/></svg>" },
+        "dark"
+      );
+
+      expect(previewWithoutProbe).toContain("var PROBE_ID = ''");
+      expect(gifDoc).toContain("var PROBE_ID = ''");
     });
   });
 });
