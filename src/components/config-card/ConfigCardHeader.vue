@@ -26,7 +26,8 @@ const emit = defineEmits<{
         :title="`当前应用配置：${activeConfigName}`"
       >
         <span class="active-dot"></span>
-        {{ activeConfigName }}
+        <!-- flex 容器上的省略号对匿名文本项不生效，名称需单独成元素 -->
+        <span class="active-config-name">{{ activeConfigName }}</span>
       </span>
     </div>
 
@@ -120,8 +121,13 @@ const emit = defineEmits<{
     font-weight: 500;
     max-width: 140px;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+
+    .active-config-name {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
 
     .active-dot {
       width: 4px;

@@ -42,6 +42,15 @@ class TestElement {
     return null;
   }
 
+  findByClass(className: string): TestElement | null {
+    if (String(this.props.class ?? "").split(/\s+/).includes(className)) return this;
+    for (const child of this.children) {
+      const found = child.findByClass(className);
+      if (found) return found;
+    }
+    return null;
+  }
+
   getText(): string {
     if (this.tag === "#text") return this.text;
     return this.text + this.children.map((child) => child.getText()).join("");
@@ -162,5 +171,37 @@ describe("ConfigCardHeader 保存/更新按钮交互测试", () => {
     expect(saveBtn).not.toBeNull();
     expect(saveBtn?.getText()).toContain("已更新");
     expect(Boolean(saveBtn?.props.disabled)).toBe(true);
+  });
+});
+
+describe("ConfigCardHeader 当前配置标签名称展示测试", () => {
+  const longName = "fa_不降智-降智号焚诀-00-超长配置名称";
+
+  it("长名称单独成元素渲染，且 hover 提示保留完整名称", () => {
+    const root = mountHeader({
+      activeConfigName: longName,
+      isCurrentConfigSaved: true,
+      isConfigModified: false,
+      isJustUpdated: false,
+    });
+
+    const tag = root.findByClass("active-config-tag");
+    expect(tag).not.toBeNull();
+    expect(tag?.props.title).toContain(longName);
+
+    const name = root.findByClass("active-config-name");
+    expect(name).not.toBeNull();
+    expect(name?.getText()).toBe(longName);
+    expect(tag?.children.includes(name!)).toBe(true);
+  });
+
+  it("名称元素声明省略与可收缩规则，避免 flex 容器吞掉省略号", () => {
+    // 单测环境不渲染 CSS，直接校验源码规则防止省略逻辑回退到 flex 容器
+    const source = readFileSync(componentPath, "utf8");
+    const nameRule = source.match(/\.active-config-name\s*\{([^}]*)\}/)?.[1] ?? "";
+    expect(nameRule).toContain("min-width: 0");
+    expect(nameRule).toContain("overflow: hidden");
+    expect(nameRule).toContain("text-overflow: ellipsis");
+    expect(nameRule).toContain("white-space: nowrap");
   });
 });
