@@ -3,7 +3,7 @@ import { createPinia } from "pinia";
 import App from "./App.vue";
 import { initTauri } from "./services/api";
 import { handleVueError, installDiagnostics } from "./services/diagnostics";
-import "./style.css";
+import "./styles/index.scss";
 
 async function bootstrap(): Promise<void> {
   // 先安装全局采集，确保 Vue 挂载前后的异常都能进入内存诊断缓冲

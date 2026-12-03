@@ -1,0 +1,172 @@
+/* ==========================================================================
+   默认主题（经典深蓝配色）
+   ========================================================================== */
+
+:root {
+  color-scheme: dark;
+
+  /* 表面与背景 */
+  --bg-app: #0b0f17;
+  --bg-card: rgba(18, 24, 35, 0.8);
+  --bg-card-hover: rgba(24, 32, 47, 0.9);
+  --bg-input: #111723;
+  --bg-elevated: rgba(15, 23, 42, 0.75);
+  --bg-elevated-strong: rgba(15, 23, 42, 0.85);
+  --bg-inset: rgba(10, 15, 25, 0.4);
+  --bg-inset-strong: rgba(10, 14, 22, 0.65);
+  --bg-control: rgba(30, 41, 59, 0.5);
+  --bg-control-strong: rgba(30, 41, 59, 0.6);
+  --bg-control-hover: rgba(30, 41, 59, 0.9);
+  --bg-row: rgba(255, 255, 255, 0.025);
+  --bg-solid: #101726;
+  --bg-solid-soft: #0f141d;
+  --bg-code: #080d17;
+  --bg-panel: rgba(17, 23, 34, 0.5);
+  --bg-panel-strong: rgba(12, 16, 24, 0.5);
+  --bg-header: rgba(18, 24, 38, 0.95);
+  --bg-canvas: rgba(7, 11, 19, 0.52);
+  --bg-field: rgba(9, 14, 24, 0.86);
+
+  /* 分段控件与交互表面 */
+  --bg-segmented: #111723;
+  --bg-segment-hover: var(--overlay-weak);
+  --bg-segment-active: rgba(99, 102, 241, 0.2);
+  --border-segment-active: rgba(99, 102, 241, 0.5);
+  --text-segment-active: #ffffff;
+  --shadow-segmented: none;
+  --shadow-segment-active: 0 1px 6px rgba(99, 102, 241, 0.2);
+  --segmented-divider: rgba(148, 163, 184, 0.22);
+  --bg-toggle-track: #111723;
+  --bg-surface-control: rgba(30, 41, 59, 0.5);
+  --bg-surface-control-hover: rgba(99, 102, 241, 0.14);
+  --bg-surface-control-active: rgba(99, 102, 241, 0.22);
+  --border-surface-control-hover: rgba(99, 102, 241, 0.45);
+  --bg-popover: rgba(15, 23, 42, 0.97);
+
+  /* Pelican 舞台与浮层 */
+  --bg-pelican-stage: radial-gradient(circle at center, #162035 0%, #090e1a 100%);
+  --pelican-footer-bg: linear-gradient(
+    to top,
+    rgba(9, 14, 26, 0.90) 0%,
+    rgba(9, 14, 26, 0.82) 16%,
+    rgba(9, 14, 26, 0.68) 32%,
+    rgba(9, 14, 26, 0.48) 48%,
+    rgba(9, 14, 26, 0.28) 64%,
+    rgba(9, 14, 26, 0.12) 78%,
+    rgba(9, 14, 26, 0.03) 90%,
+    rgba(9, 14, 26, 0) 100%
+  );
+  --pelican-footer-text: rgba(241, 245, 249, 0.94);
+  --pelican-footer-text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+  --pelican-footer-btn-bg: rgba(255, 255, 255, 0.08);
+  --pelican-footer-btn-border: rgba(255, 255, 255, 0.12);
+  --pelican-footer-btn-color: #e2e8f0;
+  --pelican-footer-btn-hover-bg: rgba(99, 102, 241, 0.4);
+  --pelican-footer-btn-hover-border: rgba(129, 140, 248, 0.65);
+  --pelican-footer-btn-hover-color: #ffffff;
+  --pelican-footer-btn-delete-bg: rgba(239, 68, 68, 0.3);
+  --pelican-footer-btn-delete-border: rgba(248, 113, 113, 0.6);
+  --pelican-footer-btn-delete-color: #fecaca;
+  --pelican-floating-btn-bg: rgba(15, 23, 42, 0.78);
+  --pelican-floating-btn-border: rgba(255, 255, 255, 0.16);
+  --pelican-floating-btn-color: #cbd5e1;
+  --pelican-floating-btn-hover-bg: rgba(99, 102, 241, 0.35);
+  --pelican-floating-btn-hover-border: rgba(129, 140, 248, 0.6);
+  --pelican-floating-btn-hover-color: #ffffff;
+  --pelican-floating-btn-delete-bg: rgba(239, 68, 68, 0.32);
+  --pelican-floating-btn-delete-border: rgba(248, 113, 113, 0.6);
+  --pelican-floating-btn-delete-color: #fecaca;
+  --pelican-floating-btn-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  --pelican-floating-pinned-bg: rgba(99, 102, 241, 0.38);
+  --pelican-floating-pinned-border: rgba(129, 140, 248, 0.75);
+  --pelican-floating-pinned-color: #ffffff;
+  --pelican-tag-bg: rgba(15, 23, 42, 0.78);
+  --pelican-tag-border: rgba(255, 255, 255, 0.14);
+  --pelican-tag-color: rgba(241, 245, 249, 0.92);
+  --pelican-tag-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  --pelican-canvas-bg: #0d121c;
+  --pelican-canvas-radial: radial-gradient(circle at center, #161f30 0%, #0d121c 100%);
+
+  /* 对话舞台与遮罩 */
+  --bg-chat-stage: rgba(10, 15, 25, 0.42);
+  --border-chat-stage: var(--border-subtle);
+  --shadow-chat-stage: inset 0 1px 2px rgba(0, 0, 0, 0.2);
+  --backdrop-color: rgba(4, 7, 13, 0.82);
+
+  /* 边框与文字 */
+  --border-subtle: #232d3f;
+  --border-focus: #6366f1;
+  --border-glow: rgba(99, 102, 241, 0.3);
+
+  --text-primary: #f8fafc;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+  --text-strong: #ffffff;
+  --text-body: #e2e8f0;
+  --text-soft: #cbd5e1;
+  --text-placeholder: #475569;
+
+  /* 叠层与品牌强调色 */
+  --overlay-weak: rgba(255, 255, 255, 0.04);
+  --overlay-soft: rgba(255, 255, 255, 0.06);
+  --overlay-medium: rgba(255, 255, 255, 0.08);
+  --overlay-strong: rgba(255, 255, 255, 0.12);
+
+  --accent-primary: #6366f1;
+  --accent-secondary: #3b82f6;
+  --accent-gradient: linear-gradient(135deg, #6366f1 0%, #3b82f6 50%, #06b6d4 100%);
+  --accent-gradient-hover: linear-gradient(135deg, #7274f4 0%, #4f8ff8 100%);
+  --accent-primary-hover: #4f46e5;
+  --accent-primary-active: #4338ca;
+  /** 强调色背景上的前景色，亮底主题下需反转为深色以保证可读 */
+  --accent-contrast: #ffffff;
+  --accent-contrast-soft: rgba(255, 255, 255, 0.3);
+  --accent-glow: 0 0 20px rgba(99, 102, 241, 0.3);
+  --accent-icon: #818cf8;
+  --accent-text: #a5b4fc;
+  --accent-text-soft: #c7d2fe;
+  --accent-text-contrast: #e0e7ff;
+  --info-text: #93c5fd;
+  --info-text-soft: #bfdbfe;
+  --accent-sky: #38bdf8;
+  /** 供组件内 rgba(var(--accent-rgb), alpha) 使用，切换主题时统一改写品牌色 */
+  --accent-rgb: 99, 102, 241;
+  --accent-icon-rgb: 129, 140, 248;
+  --info-rgb: 59, 130, 246;
+  --info-soft-rgb: 96, 165, 250;
+  --accent-sky-rgb: 56, 189, 248;
+  --accent-btn-shadow: 0 3px 12px rgba(99, 102, 241, 0.3);
+  --accent-btn-shadow-hover: 0 5px 16px rgba(99, 102, 241, 0.45);
+  --selection-bg: rgba(99, 102, 241, 0.45);
+  --body-glow-a: rgba(99, 102, 241, 0.08);
+  --body-glow-b: rgba(6, 182, 212, 0.06);
+
+  /* 状态语义色 */
+  --success: #10b981;
+  --success-bg: rgba(16, 185, 129, 0.12);
+  --success-border: rgba(16, 185, 129, 0.3);
+  --success-text: #34d399;
+  --warning: #f59e0b;
+  --warning-bg: rgba(245, 158, 11, 0.12);
+  --warning-text: #fbbf24;
+  --danger: #ef4444;
+  --danger-bg: rgba(239, 68, 68, 0.12);
+  --danger-text: #fca5a5;
+
+  /* 滚动条与阴影 */
+  --scrollbar-thumb: rgba(255, 255, 255, 0.16);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.32);
+
+  --shadow-card: 0 8px 24px -4px rgba(0, 0, 0, 0.25);
+  --shadow-hover: 0 4px 14px rgba(0, 0, 0, 0.3);
+  --shadow-popover: 0 14px 36px rgba(0, 0, 0, 0.68), 0 0 20px rgba(99, 102, 241, 0.14);
+  --shadow-modal: 0 24px 50px rgba(0, 0, 0, 0.75), 0 0 28px rgba(99, 102, 241, 0.2);
+
+  /* 圆角与过渡 */
+  --radius-sm: 5px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+
+  --transition-fast: 0.15s ease;
+  --transition-normal: 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}

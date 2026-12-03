@@ -10,7 +10,7 @@
 | `src/services/` | API 调用、流式 runner、指纹同步、诊断采集 |
 | `src/composables/` | 复用逻辑（toast / confirm / clipboard） |
 | `src/utils/`、`src/data/` | 纯函数工具、题库与预设数据 |
-| `src/settings/`、`src/types.ts`、`src/constants.ts`、`src/style.css` | 设置项定义、类型与常量、主题 CSS 变量 |
+| `src/settings/`、`src/styles/`、`src/types.ts`、`src/constants.ts` | 设置项定义、全局样式与主题 CSS 变量、类型与常量 |
 | `src-tauri/src/error.rs`、`infra/` | 统一结构化错误模型、HTTP 连接池、请求取消注册表、安全文件写入与内存日志桥（零 Tauri 依赖） |
 | `src-tauri/src/provider/` | 强类型多协议上游适配层（Chat Completions / Responses / Anthropic）、增量 SSE 解码与流式执行引擎（零 Tauri 依赖） |
 | `src-tauri/src/services/` | 核心应用服务容器 `AppServices`（probe / chat / models / candy / download，零 Tauri 依赖） |
@@ -22,7 +22,7 @@
 ## 技术栈
 
 - 前端使用 Vue 3 Composition API + `<script setup>` + TypeScript，构建用 Vite，桌面运行时用 Tauri 2 (Rust)。
-- 组件样式必须写成 SCSS：`<style lang="scss" scoped>`；颜色与主题优先引用 `src/style.css` 的 CSS 变量，避免新增硬编码色值。
+- 组件样式必须写成 SCSS：`<style lang="scss" scoped>`；颜色与主题优先引用 `src/styles/themes/` 中的 CSS 变量，避免新增硬编码色值。
 - 状态管理统一用 Pinia setup store（`src/stores/`）；跨组件、跨模块状态不得留在组件局部 `ref`。
 - 单元测试用 Vitest，文件名 `*.test.ts` 且与被测源码同目录；测试运行在 node 环境，需要 `window` / DOM 时自行 stub。
 

@@ -1,0 +1,167 @@
+/* ==========================================================================
+   暗色：中性灰阶皮肤，底色压深至 #101010，表面按 #232323 → #333333 → #4D4D4D 逐层提亮
+   ========================================================================== */
+
+:root[data-theme="midnight"] {
+  color-scheme: dark;
+
+  /* 表面与背景 */
+  --bg-app: #101010;
+  --bg-card: #232323;
+  --bg-card-hover: #323232;
+  --bg-input: #2a2a2a;
+  --bg-elevated: #232323;
+  --bg-elevated-strong: #2c2c2c;
+  --bg-inset: #161616;
+  --bg-inset-strong: #131313;
+  --bg-control: #333333;
+  --bg-control-strong: #383838;
+  --bg-control-hover: #4d4d4d;
+  --bg-row: rgba(255, 255, 255, 0.035);
+  --bg-solid: #232323;
+  --bg-solid-soft: #181818;
+  --bg-code: #0c0c0c;
+  --bg-panel: rgba(35, 35, 35, 0.6);
+  --bg-panel-strong: rgba(16, 16, 16, 0.6);
+  --bg-header: rgba(35, 35, 35, 0.96);
+  --bg-canvas: rgba(6, 6, 6, 0.6);
+  --bg-field: #1a1a1a;
+
+  /* 分段控件与交互表面 */
+  --bg-segmented: #2a2a2a;
+  --bg-segment-hover: var(--overlay-weak);
+  --bg-segment-active: #565656;
+  --border-segment-active: #7d7d7d;
+  --text-segment-active: #ffffff;
+  --shadow-segmented: none;
+  --shadow-segment-active: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --segmented-divider: rgba(255, 255, 255, 0.14);
+  --bg-toggle-track: #2a2a2a;
+  --bg-surface-control: #333333;
+  --bg-surface-control-hover: #424242;
+  --bg-surface-control-active: #4d4d4d;
+  --border-surface-control-hover: rgba(255, 255, 255, 0.32);
+  --bg-popover: #282828;
+
+  /* Pelican 舞台与浮层 */
+  --bg-pelican-stage: radial-gradient(circle at center, #2c2c2c 0%, #101010 100%);
+  --pelican-footer-bg: linear-gradient(
+    to top,
+    rgba(16, 16, 16, 0.92) 0%,
+    rgba(16, 16, 16, 0.84) 16%,
+    rgba(16, 16, 16, 0.70) 32%,
+    rgba(16, 16, 16, 0.50) 48%,
+    rgba(16, 16, 16, 0.30) 64%,
+    rgba(16, 16, 16, 0.13) 78%,
+    rgba(16, 16, 16, 0.03) 90%,
+    rgba(16, 16, 16, 0) 100%
+  );
+  --pelican-footer-text: rgba(245, 245, 245, 0.94);
+  --pelican-footer-text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+  --pelican-footer-btn-bg: rgba(255, 255, 255, 0.08);
+  --pelican-footer-btn-border: rgba(255, 255, 255, 0.15);
+  --pelican-footer-btn-color: #e5e5e5;
+  --pelican-footer-btn-hover-bg: rgba(255, 255, 255, 0.18);
+  --pelican-footer-btn-hover-border: rgba(255, 255, 255, 0.35);
+  --pelican-footer-btn-hover-color: #ffffff;
+  --pelican-footer-btn-delete-bg: rgba(229, 72, 77, 0.28);
+  --pelican-footer-btn-delete-border: rgba(229, 72, 77, 0.6);
+  --pelican-footer-btn-delete-color: #fca5a5;
+  --pelican-floating-btn-bg: rgba(51, 51, 51, 0.88);
+  --pelican-floating-btn-border: rgba(255, 255, 255, 0.18);
+  --pelican-floating-btn-color: #e2e2e2;
+  --pelican-floating-btn-hover-bg: #4d4d4d;
+  --pelican-floating-btn-hover-border: rgba(255, 255, 255, 0.32);
+  --pelican-floating-btn-hover-color: #ffffff;
+  --pelican-floating-btn-delete-bg: rgba(229, 72, 77, 0.26);
+  --pelican-floating-btn-delete-border: rgba(229, 72, 77, 0.55);
+  --pelican-floating-btn-delete-color: #fca5a5;
+  --pelican-floating-btn-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+  --pelican-floating-pinned-bg: #505050;
+  --pelican-floating-pinned-border: rgba(255, 255, 255, 0.5);
+  --pelican-floating-pinned-color: #ffffff;
+  --pelican-tag-bg: rgba(38, 38, 38, 0.88);
+  --pelican-tag-border: rgba(255, 255, 255, 0.16);
+  --pelican-tag-color: rgba(245, 245, 245, 0.92);
+  --pelican-tag-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+  --pelican-canvas-bg: #101010;
+  --pelican-canvas-radial: radial-gradient(circle at center, #2c2c2c 0%, #101010 100%);
+
+  /* 对话舞台与遮罩 */
+  --bg-chat-stage: #171717;
+  --border-chat-stage: #383838;
+  --shadow-chat-stage: inset 0 1px 2px rgba(0, 0, 0, 0.4);
+  --backdrop-color: rgba(0, 0, 0, 0.78);
+
+  /* 边框与文字 */
+  --border-subtle: #444444;
+  --border-focus: #f0f0f0;
+  --border-glow: rgba(255, 255, 255, 0.24);
+
+  --text-primary: #ffffff;
+  --text-secondary: #c8c8c8;
+  --text-muted: #9c9c9c;
+  --text-strong: #ffffff;
+  --text-body: #f5f5f5;
+  --text-soft: #e8e8e8;
+  --text-placeholder: #8e8e8e;
+
+  /* 叠层与品牌强调色 */
+  --overlay-weak: rgba(255, 255, 255, 0.05);
+  --overlay-soft: rgba(255, 255, 255, 0.07);
+  --overlay-medium: rgba(255, 255, 255, 0.11);
+  --overlay-strong: rgba(255, 255, 255, 0.15);
+
+  --accent-primary: #f5f5f5;
+  --accent-secondary: #d4d4d4;
+  --accent-gradient: linear-gradient(135deg, #ffffff 0%, #e4e4e4 100%);
+  --accent-gradient-hover: linear-gradient(135deg, #ffffff 0%, #f0f0f0 100%);
+  --accent-primary-hover: #ffffff;
+  --accent-primary-active: #e0e0e0;
+  --accent-contrast: #141414;
+  --accent-contrast-soft: rgba(20, 20, 20, 0.28);
+  --accent-glow: 0 0 20px rgba(255, 255, 255, 0.22);
+  --accent-icon: #ffffff;
+  --accent-text: #ffffff;
+  --accent-text-soft: #ffffff;
+  --accent-text-contrast: #ffffff;
+  --info-text: #ececec;
+  --info-text-soft: #ffffff;
+  --accent-sky: #e8e8e8;
+  --accent-rgb: 210, 210, 210;
+  --accent-icon-rgb: 245, 245, 245;
+  --info-rgb: 210, 210, 210;
+  --info-soft-rgb: 225, 225, 225;
+  --accent-sky-rgb: 215, 215, 215;
+  --accent-btn-shadow: 0 3px 12px rgba(0, 0, 0, 0.5), 0 0 16px rgba(255, 255, 255, 0.1);
+  --accent-btn-shadow-hover: 0 5px 16px rgba(0, 0, 0, 0.62), 0 0 20px rgba(255, 255, 255, 0.16);
+  --selection-bg: rgba(255, 255, 255, 0.26);
+  --body-glow-a: transparent;
+  --body-glow-b: transparent;
+
+  /* 状态语义色 */
+  --success: #3ecf8e;
+  --success-bg: rgba(62, 207, 142, 0.12);
+  --success-border: rgba(62, 207, 142, 0.3);
+  --success-text: #5fd6a0;
+  --warning: #e5a54b;
+  --warning-bg: rgba(229, 165, 75, 0.12);
+  --warning-text: #f0b96b;
+  --danger: #e5484d;
+  --danger-bg: rgba(229, 72, 77, 0.12);
+  --danger-text: #f38185;
+
+  /* 滚动条与阴影 */
+  --scrollbar-thumb: rgba(255, 255, 255, 0.2);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.34);
+
+  --shadow-card: 0 10px 28px -4px rgba(0, 0, 0, 0.55);
+  --shadow-hover: 0 5px 16px rgba(0, 0, 0, 0.55);
+  --shadow-popover: 0 14px 36px rgba(0, 0, 0, 0.78);
+  --shadow-modal: 0 24px 50px rgba(0, 0, 0, 0.85);
+
+  /* 圆角 */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+}
