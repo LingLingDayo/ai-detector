@@ -23,6 +23,7 @@ const emit = defineEmits<{
 
 const { copied, copy } = useClipboard();
 const { showToast } = useToast();
+const isDev = import.meta.env.DEV;
 
 const entries = shallowRef<readonly DiagnosticEntry[]>([]);
 const levelFilter = ref<"all" | DiagnosticLevel>("all");
@@ -76,6 +77,7 @@ function handleClear(): void {
 }
 
 async function handleOpenDevtools(): Promise<void> {
+  if (!isDev) return;
   const invoke = getTauriInvoke();
   if (!invoke) {
     showToast({
@@ -202,7 +204,7 @@ onUnmounted(() => {
           </p>
           <div class="footer-actions">
             <button
-              v-if="isTauriApp()"
+              v-if="isDev && isTauriApp()"
               type="button"
               class="action-btn"
               :disabled="openingDevtools"

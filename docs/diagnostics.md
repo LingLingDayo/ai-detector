@@ -8,9 +8,9 @@
 
 | 操作 | 作用 |
 | --- | --- |
-| `Ctrl+Shift+D` | 打开 / 关闭诊断中心（唯一入口，无按钮、无菜单项） |
-| `Ctrl+Shift+I` 或 `F12` | 打开 WebView 开发者工具，正式包同样可用 |
-| 诊断中心 →「打开开发者工具」 | 同上，走 `open_devtools` 命令 |
+| `Ctrl+Shift+D` | 打开 / 关闭诊断中心（仅开发环境可用，无按钮、无菜单项） |
+| `Ctrl+Shift+I` 或 `F12` 或右键「检查」 | 打开 WebView 开发者工具（仅开发环境可用，正式包已禁用） |
+| 诊断中心 →「打开开发者工具」 | 同上，走 `open_devtools` 命令（仅开发环境可用） |
 | `Esc` | 关闭诊断中心 |
 
 快捷键注册在 `src/App.vue` 的全局 `keydown` 中；「打开开发者工具」按钮仅在 Tauri 桌面端显示。诊断中心提供级别筛选、关键字搜索、错误计数、清空与「复制全部」（走剪贴板）。
@@ -35,8 +35,8 @@ window.__AI_DETECTOR_EARLY_ERRORS__
 需要控制台窗口与更完整的 Rust 日志时：
 
 ```bash
-npm run build:debug      # 调试版安装包，跳过 release 产物归档
-npm run build:app        # 正式包（同样带 devtools feature）
+npm run build:debug      # 调试版安装包（含 devtools，跳过 release 产物归档）
+npm run build:app        # 正式包（禁用 devtools 与诊断入口）
 ```
 
 对已安装的 exe，也可从终端设置 `RUST_LOG=debug`、`RUST_BACKTRACE=1` 后启动。
@@ -50,8 +50,8 @@ Rust log::Log / panic hook  →  emit("diagnostics://log")  →  services/diagno
 ```
 
 - 事件名 `diagnostics://log`，payload：`timestamp_ms`、`level`、`target`、`message`。
-- 命令 `open_devtools`（`src-tauri/src/transport/tauri/system.rs`）：取 `main` 窗口调用 `WebviewWindow::open_devtools()`。
-- `src-tauri/Cargo.toml` 为 `tauri` 启用了 `devtools` feature；已用 `cargo check --release` 验证正式包中该 API 仍可用。
+- 命令 `open_devtools`（`src-tauri/src/transport/tauri/system.rs`）：仅在 `debug_assertions` 下取 `main` 窗口调用 `WebviewWindow::open_devtools()`，正式包返回错误。
+- `src-tauri/Cargo.toml` 不再为 `tauri` 启用 `devtools` feature，正式包编译期即彻底移除 WebView DevTools 与右键「检查」/`F12`/`Ctrl+Shift+I`；前端 `Ctrl+Shift+D` 与 `DiagnosticsModal` 也通过 `import.meta.env.DEV` 仅在开发环境挂载。
 - `src-tauri/src/infra/logging.rs` 的 MemoryLogger 带 `thread_local` 防递归保护，panic hook 会把崩溃信息发往同一通道（会替换默认 stderr hook），由 `src-tauri/src/transport/tauri/mod.rs` 注入 `diagnostics://log` 事件发送器。
 
 ## 改动前必读的约束
@@ -60,7 +60,6 @@ Rust log::Log / panic hook  →  emit("diagnostics://log")  →  services/diagno
 - **不持久化**：不写 `localStorage` / `sessionStorage`，不提供"导出到文件"；外发只走剪贴板。
 - **不暴露**：不为诊断能力新增按钮、菜单、设置项，也不在面向用户的文案里提示隐藏快捷键。
 - **脱敏**：规则在 `services/diagnostics.ts` 的 `SECRET_PATTERNS`，新增日志字段或打点时同步检查。
-- 若将来上架 macOS App Store，需把 `devtools` feature 改为构建期门控（私有 API 有拒审风险）。
 
 ## 验证命令
 

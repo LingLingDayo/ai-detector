@@ -39,12 +39,16 @@ const updaterStore = useUpdaterStore();
 const { showToast } = useToast();
 useSettingsStore();
 
+const isDev = import.meta.env.DEV;
+
 onMounted(() => {
   configStore.loadConfig();
   probeStore.initStartupFingerprintCheck();
   void candyStore.initCandyChallenges();
   updaterStore.initAutoCheck();
-  document.addEventListener("keydown", handleGlobalKeydown);
+  if (isDev) {
+    document.addEventListener("keydown", handleGlobalKeydown);
+  }
 });
 
 let scrollRafId: number | null = null;
@@ -166,7 +170,9 @@ watch(
 onUnmounted(() => {
   cancelScroll();
   updaterStore.disposeAutoCheck();
-  document.removeEventListener("keydown", handleGlobalKeydown);
+  if (isDev) {
+    document.removeEventListener("keydown", handleGlobalKeydown);
+  }
 });
 
 function handleOpenGithub(): void {
@@ -175,6 +181,7 @@ function handleOpenGithub(): void {
 
 // 诊断能力仅面向开发者，不提供可见入口；打开方式见 docs/diagnostics.md
 function handleGlobalKeydown(event: KeyboardEvent): void {
+  if (!isDev) return;
   if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "d") {
     event.preventDefault();
     if (appStore.isDiagnosticsModalOpen) {
@@ -380,8 +387,9 @@ function handleGlobalKeydown(event: KeyboardEvent): void {
     <!-- 应用更新弹窗 -->
     <UpdateDialog />
 
-    <!-- 开发者诊断弹窗：仅由隐藏快捷键唤起，日志只存内存 -->
+    <!-- 开发者诊断弹窗：仅在开发环境由隐藏快捷键唤起，日志只存内存 -->
     <DiagnosticsModal
+      v-if="isDev"
       :is-open="appStore.isDiagnosticsModalOpen"
       @close="appStore.closeDiagnosticsModal"
     />
