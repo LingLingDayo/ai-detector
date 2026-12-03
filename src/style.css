@@ -183,11 +183,11 @@
   --bg-field: #ffffff;
   --bg-segmented: #ffffff;
   --bg-segment-hover: rgba(99, 102, 241, 0.05);
-  --bg-segment-active: linear-gradient(180deg, #f3f5ff 0%, #e9edff 100%);
+  --bg-segment-active: #eef2ff;
   --border-segment-active: rgba(99, 102, 241, 0.28);
   --text-segment-active: #4338ca;
   --shadow-segmented: 0 1px 2px rgba(15, 23, 42, 0.025);
-  --shadow-segment-active: 0 1px 2px rgba(79, 70, 229, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.75);
+  --shadow-segment-active: 0 1px 2px rgba(79, 70, 229, 0.06);
   --segmented-divider: rgba(148, 163, 184, 0.28);
   --bg-toggle-track: #e8eef5;
   --bg-surface-control: #ffffff;
