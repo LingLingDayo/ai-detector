@@ -53,12 +53,6 @@ const endpointSummary = computed(() => {
   return "/v1/chat/completions";
 });
 
-const formatHint = computed(() => {
-  if (props.apiFormat === "responses") return "OpenAI Responses";
-  if (props.apiFormat === "anthropic") return "Anthropic Messages";
-  return "OpenAI Chat";
-});
-
 const isSyncMode = computed(() => props.stream === false);
 const streamMode = computed(() => (props.stream !== false ? "stream" : "sync"));
 
@@ -115,7 +109,6 @@ function handleApiFormatChange(value: string): void {
             <div class="advanced-field advanced-field-endpoint">
               <div class="advanced-field-header">
                 <label title="选择调用的 API 规范与端点路径格式">请求接口</label>
-                <span class="field-hint">{{ formatHint }}</span>
               </div>
               <SegmentedControl
                 class="endpoint-segmented"
@@ -278,32 +271,30 @@ function handleApiFormatChange(value: string): void {
   grid-template-rows: 0fr;
   opacity: 0;
   visibility: hidden;
-  margin-top: 0;
   transition:
     grid-template-rows 0.22s cubic-bezier(0.4, 0, 0.2, 1),
-    opacity 0.18s ease,
-    margin-top 0.22s cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 0.16s ease,
     visibility 0s linear 0.22s;
 
   &.is-open {
     grid-template-rows: 1fr;
     opacity: 1;
     visibility: visible;
-    margin-top: 6px;
     transition:
       grid-template-rows 0.22s cubic-bezier(0.4, 0, 0.2, 1),
-      opacity 0.18s ease 0.04s,
-      margin-top 0.22s cubic-bezier(0.4, 0, 0.2, 1),
+      opacity 0.16s ease 0.04s,
       visibility 0s linear 0s;
   }
 
   .advanced-drawer-inner {
     overflow: hidden;
     min-height: 0;
+    transform: translateZ(0);
   }
 }
 
 .advanced-panel {
+  margin-top: 6px;
   padding: 10px 12px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
@@ -345,12 +336,10 @@ function handleApiFormatChange(value: string): void {
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-  }
 
-  .field-hint {
-    font-size: 11px;
-    color: var(--text-muted);
-    white-space: nowrap;
+    label {
+      line-height: 16px;
+    }
   }
 }
 

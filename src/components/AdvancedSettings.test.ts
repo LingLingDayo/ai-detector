@@ -203,11 +203,11 @@ describe("AdvancedSettings 组件交互与状态渲染测试", () => {
     expect(onToggle).toHaveBeenNthCalledWith(2, false);
   });
 
-  it("展开状态下正确展示各接口协议提示", () => {
+  it("展开状态下不展示接口协议与超时右侧提示", () => {
     const cases = [
-      { apiFormat: "responses", stream: true, formatHint: "OpenAI Responses" },
-      { apiFormat: "chat_completions", stream: false, formatHint: "OpenAI Chat" },
-      { apiFormat: "anthropic", stream: true, formatHint: "Anthropic Messages" },
+      { apiFormat: "responses", stream: true },
+      { apiFormat: "chat_completions", stream: false },
+      { apiFormat: "anthropic", stream: true },
     ];
 
     for (const item of cases) {
@@ -217,8 +217,7 @@ describe("AdvancedSettings 组件交互与状态渲染测试", () => {
         stream: item.stream,
       });
 
-      const hints = root.findAllByClass("field-hint").map((node) => node.getText().trim());
-      expect(hints).toEqual([item.formatHint]);
+      expect(root.findAllByClass("field-hint")).toEqual([]);
 
       app?.unmount();
     }
