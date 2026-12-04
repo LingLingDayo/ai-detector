@@ -203,11 +203,11 @@ describe("AdvancedSettings 组件交互与状态渲染测试", () => {
     expect(onToggle).toHaveBeenNthCalledWith(2, false);
   });
 
-  it("展开状态下正确展示各接口协议提示与超时提示", () => {
+  it("展开状态下正确展示各接口协议提示", () => {
     const cases = [
-      { apiFormat: "responses", stream: true, formatHint: "OpenAI Responses", timeoutHint: "首包超时 90s" },
-      { apiFormat: "chat_completions", stream: false, formatHint: "OpenAI Chat", timeoutHint: "全量超时 240s" },
-      { apiFormat: "anthropic", stream: true, formatHint: "Anthropic Messages", timeoutHint: "首包超时 90s" },
+      { apiFormat: "responses", stream: true, formatHint: "OpenAI Responses" },
+      { apiFormat: "chat_completions", stream: false, formatHint: "OpenAI Chat" },
+      { apiFormat: "anthropic", stream: true, formatHint: "Anthropic Messages" },
     ];
 
     for (const item of cases) {
@@ -218,7 +218,7 @@ describe("AdvancedSettings 组件交互与状态渲染测试", () => {
       });
 
       const hints = root.findAllByClass("field-hint").map((node) => node.getText().trim());
-      expect(hints).toEqual([item.formatHint, item.timeoutHint]);
+      expect(hints).toEqual([item.formatHint]);
 
       app?.unmount();
     }

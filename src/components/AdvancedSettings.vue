@@ -131,9 +131,6 @@ function handleApiFormatChange(value: string): void {
             <div class="advanced-field advanced-field-mode">
               <div class="advanced-field-header">
                 <label title="配置请求方式：流式传输或全量同步传输">请求模式</label>
-                <span class="field-hint">
-                  {{ isSyncMode ? "全量超时 240s" : "首包超时 90s" }}
-                </span>
               </div>
               <SegmentedControl
                 :model-value="streamMode"
