@@ -10,6 +10,7 @@ import { Pencil, Save, X, Eye, EyeOff, ChevronDown, Copy, Check } from "@lucide/
 import CustomSelect, { type SelectOption } from "./common/CustomSelect.vue";
 import ModelCombobox from "./ModelCombobox.vue";
 import { useClipboard } from "../composables/useClipboard";
+import { formatApiKeyTooltip } from "../utils/configHelpers";
 
 const API_FORMAT_OPTIONS: SelectOption[] = [
   { value: "chat_completions", label: "/v1/chat/completions", description: "OpenAI" },
@@ -72,6 +73,8 @@ const formData = reactive({
   stream: true,
   isCustomModel: false,
 });
+
+const apiKeyTitle = computed(() => formatApiKeyTooltip(formData.apiKey));
 
 const groupSelectOptions = computed<SelectOption[]>(() => {
   return [
@@ -297,6 +300,7 @@ function handleSubmit(applyImmediately: boolean = false): void {
                   required
                   autocomplete="off"
                   spellcheck="false"
+                  :title="apiKeyTitle"
                   @blur="modalComboboxRef?.triggerAutoFetch(true)"
                   @keydown.enter="modalComboboxRef?.triggerAutoFetch(true)"
                 />
@@ -352,6 +356,7 @@ function handleSubmit(applyImmediately: boolean = false): void {
                   required
                   autocomplete="off"
                   spellcheck="false"
+                  :title="apiKeyTitle"
                   @blur="modalComboboxRef?.triggerAutoFetch(true)"
                   @keydown.enter="modalComboboxRef?.triggerAutoFetch(true)"
                 />

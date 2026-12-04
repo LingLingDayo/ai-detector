@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import { Check, Copy, Eye, EyeOff } from "@lucide/vue";
+import { formatApiKeyTooltip } from "../../utils/configHelpers";
 
-defineProps<{
+const props = defineProps<{
   baseUrl: string;
   apiKey: string;
   baseUrlVisible: boolean;
@@ -28,6 +30,8 @@ function handleBaseUrlInput(event: Event): void {
 function handleApiKeyInput(event: Event): void {
   emit("update:apiKey", (event.target as HTMLInputElement).value);
 }
+
+const apiKeyTitle = computed(() => formatApiKeyTooltip(props.apiKey));
 </script>
 
 <template>
@@ -102,7 +106,7 @@ function handleApiKeyInput(event: Event): void {
           required
           autocomplete="off"
           spellcheck="false"
-          title="API Key 访问凭据，仅存储在本地 localStorage"
+          :title="apiKeyTitle"
           @input="handleApiKeyInput"
           @blur="emit('fetch-models')"
           @keydown.enter="emit('fetch-models')"

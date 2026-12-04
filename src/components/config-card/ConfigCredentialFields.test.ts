@@ -5,6 +5,7 @@ import { compileScript, parse } from "@vue/compiler-sfc";
 import { ModuleKind, ScriptTarget, transpileModule } from "typescript";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import * as configHelpers from "../../utils/configHelpers";
 
 const componentPath = fileURLToPath(new URL("./ConfigCredentialFields.vue", import.meta.url));
 const descriptor = parse(readFileSync(componentPath, "utf8"), { filename: componentPath }).descriptor;
@@ -16,6 +17,7 @@ const componentModule = { exports: {} as { default: Vue.Component } };
 const dependencies: Record<string, unknown> = {
   vue: Vue,
   "@lucide/vue": icons,
+  "../../utils/configHelpers": configHelpers,
 };
 new Function("require", "module", "exports", output)(
   (name: string) => dependencies[name],
@@ -185,5 +187,59 @@ describe("ConfigCredentialFields Base URL 操作按钮测试", () => {
     const copiedBtn = copiedRoot.findById("copy-base-url");
     expect(Boolean(copiedBtn?.props.disabled)).toBe(false);
     expect(copiedBtn?.props.title).toBe("已复制 URL");
+  });
+});
+
+describe("ConfigCredentialFields API Key 悬停提示测试", () => {
+  it("apiKey 为空或仅空白字符时显示本地保存提示且不包含 localStorage", () => {
+    const emptyRoot = mountFields({
+      baseUrl: "https://api.example.com/v1",
+      apiKey: "",
+      baseUrlVisible: true,
+      passwordVisible: false,
+      disabled: false,
+      baseUrlCopied: false,
+      keyCopied: false,
+    });
+    const emptyTitle = String(emptyRoot.findById("api-key")?.props.title ?? "");
+    expect(emptyTitle).toBe("API Key 访问凭据，仅保存在本地");
+    expect(emptyTitle.toLowerCase()).not.toContain("localstorage");
+
+    app?.unmount();
+    const blankRoot = mountFields({
+      baseUrl: "https://api.example.com/v1",
+      apiKey: "   ",
+      baseUrlVisible: true,
+      passwordVisible: false,
+      disabled: false,
+      baseUrlCopied: false,
+      keyCopied: false,
+    });
+    const blankTitle = String(blankRoot.findById("api-key")?.props.title ?? "");
+    expect(blankTitle).toBe("API Key 访问凭据，仅保存在本地");
+    expect(blankTitle.toLowerCase()).not.toContain("localstorage");
+  });
+
+  it("apiKey 已填写时悬停显示首尾明文与中间圆点脱敏预览", () => {
+    const cases: Array<[string, string]> = [
+      ["abcd", "••••"],
+      ["sk-test", "sk••••st"],
+      ["sk-123456789", "sk-••••••789"],
+      ["sk-proj-1234567890abcdef", "sk-pro••••••cdef"],
+    ];
+
+    for (const [apiKey, expected] of cases) {
+      app?.unmount();
+      const root = mountFields({
+        baseUrl: "https://api.example.com/v1",
+        apiKey,
+        baseUrlVisible: true,
+        passwordVisible: false,
+        disabled: false,
+        baseUrlCopied: false,
+        keyCopied: false,
+      });
+      expect(root.findById("api-key")?.props.title).toBe(expected);
+    }
   });
 });

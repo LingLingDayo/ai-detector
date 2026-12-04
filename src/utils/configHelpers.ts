@@ -105,3 +105,24 @@ export function generateDuplicateConfigName(
 
   return `${baseName} (${seq})`;
 }
+
+const API_KEY_EMPTY_TOOLTIP = "API Key 访问凭据，仅保存在本地";
+
+/**
+ * 将 API Key 格式化为首尾明文、中间圆点脱敏的预览文本
+ */
+export function maskApiKeyPreview(apiKey?: string): string {
+  const trimmed = (apiKey || "").trim();
+  if (!trimmed) return "";
+  if (trimmed.length <= 4) return "••••";
+  if (trimmed.length <= 8) return `${trimmed.slice(0, 2)}••••${trimmed.slice(-2)}`;
+  if (trimmed.length <= 12) return `${trimmed.slice(0, 3)}••••••${trimmed.slice(-3)}`;
+  return `${trimmed.slice(0, 6)}••••••${trimmed.slice(-4)}`;
+}
+
+/**
+ * 生成 API Key 输入框悬停提示：已填写时显示脱敏预览，未填写时显示说明文案
+ */
+export function formatApiKeyTooltip(apiKey?: string): string {
+  return maskApiKeyPreview(apiKey) || API_KEY_EMPTY_TOOLTIP;
+}
