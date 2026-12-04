@@ -7,8 +7,9 @@ import type {
   PelicanHistoryItem,
   ProbeHistoryItem,
 } from "../../types";
-import { Candy, History, MessagesSquare, Radar, Trash2, X } from "@lucide/vue";
+import { Bike, Candy, History, MessagesSquare, Radar, Trash2, X } from "@lucide/vue";
 import { useConfirm } from "../../composables/useConfirm";
+import { SegmentedControl, type SegmentedOption } from "../common";
 import ProbeHistoryList from "./ProbeHistoryList.vue";
 import PelicanHistoryGrid from "./PelicanHistoryGrid.vue";
 import CandyHistoryList from "./CandyHistoryList.vue";
@@ -66,6 +67,17 @@ const activeTab = computed<HistoryTab>({
   get: () => appStore.historyActiveTab || props.initialTab || "probe",
   set: (tab) => appStore.setHistoryActiveTab(tab),
 });
+
+const tabOptions: SegmentedOption[] = [
+  { value: "probe", label: "模型测试", icon: Radar },
+  { value: "pelican", label: "鹈鹕测试", icon: Bike },
+  { value: "candy", label: "糖果测试", icon: Candy },
+  { value: "connection", label: "连接测试", icon: MessagesSquare },
+];
+
+function handleTabChange(value: string): void {
+  activeTab.value = value as HistoryTab;
+}
 
 const pelicanTotalCount = computed(() => props.pelicanList.length);
 const probeTotalCount = computed(() => (props.probeList || []).length);
@@ -213,70 +225,16 @@ async function handleDeleteConnection(id: string): Promise<void> {
             </div>
             <h3 id="test-history-title">历史记录</h3>
 
-            <!-- 扩展性 Tab 切换菜单：模型测试在左边，鹈鹕测试在右边 -->
-            <nav class="history-tabs-nav" role="tablist" aria-label="测试类型切换">
-              <button
-                type="button"
-                role="tab"
-                class="tab-btn"
-                :class="{ active: activeTab === 'probe' }"
-                :aria-selected="activeTab === 'probe'"
-                @click="activeTab = 'probe'"
-              >
-                <Radar :size="13" />
-                <span>模型测试</span>
-              </button>
-
-              <button
-                type="button"
-                role="tab"
-                class="tab-btn"
-                :class="{ active: activeTab === 'pelican' }"
-                :aria-selected="activeTab === 'pelican'"
-                @click="activeTab = 'pelican'"
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  width="13"
-                  height="13"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                >
-                  <circle cx="5.5" cy="17.5" r="3.5" />
-                  <circle cx="18.5" cy="17.5" r="3.5" />
-                  <path d="M15 6a3 3 0 1 0-3-3" />
-                  <path d="M12 17.5V14l-3-3 4-3 3 3h3" />
-                </svg>
-                <span>鹈鹕测试</span>
-              </button>
-
-              <button
-                type="button"
-                role="tab"
-                class="tab-btn"
-                :class="{ active: activeTab === 'candy' }"
-                :aria-selected="activeTab === 'candy'"
-                @click="activeTab = 'candy'"
-              >
-                <Candy :size="13" />
-                <span>糖果测试</span>
-              </button>
-
-              <button
-                type="button"
-                role="tab"
-                class="tab-btn"
-                :class="{ active: activeTab === 'connection' }"
-                :aria-selected="activeTab === 'connection'"
-                @click="activeTab = 'connection'"
-              >
-                <MessagesSquare :size="13" />
-                <span>连接测试</span>
-              </button>
-            </nav>
+            <!-- 统一复用 SegmentedControl 作为 Tab 切换菜单 -->
+            <SegmentedControl
+              :model-value="activeTab"
+              :options="tabOptions"
+              inline
+              show-dividers
+              role="tablist"
+              aria-label="测试类型切换"
+              @change="handleTabChange"
+            />
           </div>
 
           <div class="header-actions">
@@ -474,56 +432,6 @@ async function handleDeleteConnection(id: string): Promise<void> {
         background: var(--overlay-medium);
         color: var(--text-strong);
       }
-    }
-  }
-}
-
-/* Tab 切换导航条 */
-.history-tabs-nav {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  background: var(--bg-segmented);
-  padding: 3px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-subtle);
-  box-shadow: var(--shadow-segmented);
-
-  .tab-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    height: 24px;
-    padding: 0 10px;
-    font-size: 12px;
-    font-weight: 500;
-    line-height: 1;
-    font-family: inherit;
-    color: var(--text-secondary);
-    background: transparent;
-    border: 1px solid transparent;
-    border-radius: 4px;
-    cursor: pointer;
-    transition: all 0.18s ease;
-    white-space: nowrap;
-
-    svg {
-      display: block;
-      flex-shrink: 0;
-    }
-
-    &:hover:not(.active) {
-      color: var(--text-body);
-      background: var(--bg-segment-hover);
-    }
-
-    &.active {
-      color: var(--text-segment-active);
-      background: var(--bg-segment-active);
-      border-color: var(--border-segment-active);
-      font-weight: 600;
-      box-shadow: var(--shadow-segment-active);
     }
   }
 }
