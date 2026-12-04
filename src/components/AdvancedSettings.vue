@@ -1,17 +1,18 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { Settings, ChevronDown } from "@lucide/vue";
+import { SlidersHorizontal, ChevronDown } from "@lucide/vue";
 import { SegmentedControl, type SegmentedOption } from "./common";
 
 const props = withDefaults(
   defineProps<{
     isOpen: boolean;
-    summary: string;
+    summary?: string;
     apiFormat: string;
     stream?: boolean;
     disabled?: boolean;
   }>(),
   {
+    summary: "",
     stream: true,
     disabled: false,
   }
@@ -37,11 +38,28 @@ const streamModeOptions: SegmentedOption[] = [
 ];
 
 const apiFormatOptions: SegmentedOption[] = [
-  { value: "responses", label: "/v1/responses 端点", title: "OpenAI Responses 格式" },
-  { value: "chat_completions", label: "/v1/chat/completions 端点", title: "OpenAI Chat Completions 格式" },
-  { value: "anthropic", label: "/v1/messages 端点", title: "Anthropic Messages 格式" },
+  { value: "responses", label: "/v1/responses", title: "OpenAI Responses 格式" },
+  {
+    value: "chat_completions",
+    label: "/v1/chat/completions",
+    title: "OpenAI Chat Completions 格式",
+  },
+  { value: "anthropic", label: "/v1/messages", title: "Anthropic Messages 格式" },
 ];
 
+const endpointSummary = computed(() => {
+  if (props.apiFormat === "responses") return "/v1/responses";
+  if (props.apiFormat === "anthropic") return "/v1/messages";
+  return "/v1/chat/completions";
+});
+
+const formatHint = computed(() => {
+  if (props.apiFormat === "responses") return "OpenAI Responses";
+  if (props.apiFormat === "anthropic") return "Anthropic Messages";
+  return "OpenAI Chat";
+});
+
+const isSyncMode = computed(() => props.stream === false);
 const streamMode = computed(() => (props.stream !== false ? "stream" : "sync"));
 
 function handleStreamModeChange(value: string): void {
@@ -54,49 +72,77 @@ function handleApiFormatChange(value: string): void {
 </script>
 
 <template>
-  <div class="accordion-item" id="advanced-settings-accordion">
+  <div class="advanced-settings" id="advanced-settings-accordion">
     <button
       type="button"
-      class="accordion-trigger"
-      :class="{ open: isOpen }"
+      class="advanced-trigger"
+      :class="{ 'is-open': isOpen }"
       id="toggle-advanced"
-      title="展开或收起高级端点与请求参数设置"
+      :aria-expanded="isOpen"
+      aria-controls="advanced-panel"
+      title="展开或收起请求接口与传输模式设置"
       @click="emit('update:isOpen', !isOpen)"
     >
-      <div class="trigger-content">
-        <Settings :size="14" class="gear-icon" />
-        <span>更多设置</span>
-        <span class="settings-summary" id="settings-summary">{{ summary }}</span>
-      </div>
-      <ChevronDown :size="14" class="chevron-icon" />
+      <span class="trigger-label-group">
+        <SlidersHorizontal :size="13" class="trigger-icon" />
+        <span class="trigger-text">更多设置</span>
+        <ChevronDown :size="13" class="chevron-icon" />
+      </span>
+
+      <span class="trigger-divider" aria-hidden="true"></span>
+
+      <span
+        class="trigger-summary"
+        :class="{ 'is-muted': isOpen }"
+        id="settings-summary"
+      >
+        <span class="summary-chip summary-endpoint">{{ endpointSummary }}</span>
+        <span class="summary-chip summary-mode" :class="{ 'is-accent': isSyncMode }">
+          {{ isSyncMode ? "同步请求" : "流式请求" }}
+        </span>
+      </span>
     </button>
 
-    <div class="accordion-panel" :class="{ hidden: !isOpen }" id="advanced-panel">
-      <div class="advanced-grid">
-        <!-- 请求传输模式 (流式 / 同步) -->
-        <div class="advanced-row">
-          <div class="advanced-row-header">
-            <label title="配置请求方式：流式传输或全量同步传输">请求模式</label>
-            <span class="field-hint">{{ stream !== false ? '首包超时 90s' : '全量超时 240s' }}</span>
-          </div>
-          <SegmentedControl
-            :model-value="streamMode"
-            :options="streamModeOptions"
-            :disabled="disabled"
-            @change="handleStreamModeChange"
-          />
-        </div>
+    <div
+      class="advanced-drawer"
+      :class="{ 'is-open': isOpen }"
+      id="advanced-panel"
+      :aria-hidden="!isOpen"
+    >
+      <div class="advanced-drawer-inner">
+        <div class="advanced-panel">
+          <div class="advanced-grid">
+            <div class="advanced-field advanced-field-endpoint">
+              <div class="advanced-field-header">
+                <label title="选择调用的 API 规范与端点路径格式">请求接口</label>
+                <span class="field-hint">{{ formatHint }}</span>
+              </div>
+              <SegmentedControl
+                class="endpoint-segmented"
+                :model-value="apiFormat"
+                :options="apiFormatOptions"
+                :disabled="disabled"
+                show-dividers
+                stack-on-mobile
+                @change="handleApiFormatChange"
+              />
+            </div>
 
-        <!-- 端点协议选择 -->
-        <div class="advanced-row">
-          <label title="选择调用的 API 规范与端点路径格式">请求接口</label>
-          <SegmentedControl
-            :model-value="apiFormat"
-            :options="apiFormatOptions"
-            :disabled="disabled"
-            stack-on-mobile
-            @change="handleApiFormatChange"
-          />
+            <div class="advanced-field advanced-field-mode">
+              <div class="advanced-field-header">
+                <label title="配置请求方式：流式传输或全量同步传输">请求模式</label>
+                <span class="field-hint">
+                  {{ isSyncMode ? "全量超时 240s" : "首包超时 90s" }}
+                </span>
+              </div>
+              <SegmentedControl
+                :model-value="streamMode"
+                :options="streamModeOptions"
+                :disabled="disabled"
+                @change="handleStreamModeChange"
+              />
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -104,103 +150,217 @@ function handleApiFormatChange(value: string): void {
 </template>
 
 <style lang="scss" scoped>
-.accordion-item {
-  border: 1px solid var(--border-subtle);
+.advanced-settings {
+  margin: 2px 0;
+}
+
+.advanced-trigger {
+  width: calc(100% + 12px);
+  margin: 0 -6px;
+  padding: 0 6px;
+  height: 27px;
   border-radius: var(--radius-sm);
-  background: var(--bg-panel);
-  overflow: hidden;
+  border: none;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  line-height: 1;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
 
-  .accordion-trigger {
-    width: 100%;
-    height: 32px;
-    padding: 0 10px;
-    display: flex;
-    justify-content: space-between;
+  :deep(svg) {
+    display: block;
+    flex-shrink: 0;
+  }
+
+  .trigger-label-group {
+    display: inline-flex;
     align-items: center;
-    background: transparent;
-    border: none;
-    color: var(--text-secondary);
-    font-size: 12px;
-    cursor: pointer;
-    transition: background-color var(--transition-fast), color var(--transition-fast);
+    gap: 5px;
+    flex-shrink: 0;
 
-    &:hover {
-      background: var(--bg-control);
-      color: var(--text-primary);
+    .trigger-icon {
+      color: var(--text-muted);
+      transition: color var(--transition-fast);
     }
 
-    &.open .chevron-icon {
-      transform: rotate(180deg);
-    }
-
-    .trigger-content {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
+    .trigger-text {
+      display: block;
       line-height: 1;
-
-      .gear-icon {
-        color: var(--accent-primary);
-        display: block;
-        flex-shrink: 0;
-      }
-
-      span {
-        display: block;
-        line-height: 16px;
-      }
-
-      .settings-summary {
-        font-size: 12px;
-        color: var(--text-muted);
-      }
     }
 
     .chevron-icon {
-      display: block;
-      flex-shrink: 0;
       color: var(--text-muted);
       transition: transform var(--transition-normal), color var(--transition-fast);
     }
-
-    &:hover .chevron-icon {
-      color: var(--text-primary);
-    }
-
   }
 
-  .accordion-panel {
-    padding: 10px 12px;
-    border-top: 1px solid var(--border-subtle);
-    background: var(--bg-panel-strong);
+  .trigger-divider {
+    flex: 1;
+    min-width: 16px;
+    height: 1px;
+    background: var(--border-subtle);
+    opacity: 0.75;
+    transition: opacity var(--transition-fast);
+  }
 
-    .advanced-grid {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
+  .trigger-summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+    transition: opacity var(--transition-fast);
 
-      .advanced-row {
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
+    &.is-muted {
+      opacity: 0.55;
+    }
+  }
 
-        .advanced-row-header {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-        }
+  .summary-chip {
+    display: inline-flex;
+    align-items: center;
+    height: 21px;
+    padding: 0 7px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-control);
+    color: var(--text-secondary);
+    font-size: 11px;
+    line-height: 1;
+    white-space: nowrap;
 
-        .field-hint {
-          font-size: 11px;
-          color: var(--text-muted);
-        }
-      }
+    &.summary-endpoint {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      letter-spacing: -0.01em;
+    }
 
-      .advanced-columns {
-        display: flex;
-        gap: 10px;
+    &.summary-mode {
+      font-weight: 500;
+
+      &.is-accent {
+        background: rgba(var(--accent-rgb), 0.12);
+        color: var(--accent-text);
       }
     }
   }
+
+  &:hover {
+    background: var(--overlay-weak);
+    color: var(--text-primary);
+
+    .trigger-icon,
+    .chevron-icon {
+      color: var(--accent-icon);
+    }
+
+    .trigger-divider {
+      opacity: 1;
+    }
+  }
+
+  &.is-open {
+    color: var(--text-primary);
+
+    .trigger-icon {
+      color: var(--accent-icon);
+    }
+
+    .chevron-icon {
+      color: var(--accent-icon);
+      transform: rotate(180deg);
+    }
+  }
+}
+
+.advanced-drawer {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  margin-top: 0;
+  transition:
+    grid-template-rows 0.22s cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 0.18s ease,
+    margin-top 0.22s cubic-bezier(0.4, 0, 0.2, 1),
+    visibility 0s linear 0.22s;
+
+  &.is-open {
+    grid-template-rows: 1fr;
+    opacity: 1;
+    visibility: visible;
+    margin-top: 6px;
+    transition:
+      grid-template-rows 0.22s cubic-bezier(0.4, 0, 0.2, 1),
+      opacity 0.18s ease 0.04s,
+      margin-top 0.22s cubic-bezier(0.4, 0, 0.2, 1),
+      visibility 0s linear 0s;
+  }
+
+  .advanced-drawer-inner {
+    overflow: hidden;
+    min-height: 0;
+  }
+}
+
+.advanced-panel {
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel-strong);
+}
+
+.advanced-grid {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+
+  @media (max-width: 640px) {
+    flex-direction: column;
+  }
+}
+
+.advanced-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+
+  &.advanced-field-endpoint {
+    flex: 1;
+    min-width: 0;
+  }
+
+  &.advanced-field-mode {
+    flex: 0 0 197px;
+    width: 197px;
+
+    @media (max-width: 640px) {
+      flex: 1 1 auto;
+      width: 100%;
+    }
+  }
+
+  .advanced-field-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .field-hint {
+    font-size: 11px;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+}
+
+.endpoint-segmented :deep(.segment) {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  letter-spacing: -0.01em;
+  padding: 0 6px;
 }
 </style>
