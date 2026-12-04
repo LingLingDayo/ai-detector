@@ -244,6 +244,7 @@ function handleGlobalKeydown(event: KeyboardEvent): void {
           :streamed-char-count="pelicanStore.streamedCharCount"
           :streamed-text-tail="pelicanStore.streamedTextTail"
           :duration-ms="pelicanStore.durationMs"
+          :tested-at="pelicanStore.testedAt"
           :thinking-ms="pelicanStore.thinkingMs"
           :retry-attempt="pelicanStore.retryAttempt"
           :model-name="pelicanStore.testedModel || configStore.pelicanConfig.modelName"

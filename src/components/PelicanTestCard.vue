@@ -26,6 +26,7 @@ const props = withDefaults(
     streamedCharCount?: number;
     streamedTextTail?: string;
     durationMs: number;
+    testedAt?: number;
     thinkingMs?: number;
     retryAttempt?: number;
     modelName: string;
@@ -41,6 +42,7 @@ const props = withDefaults(
     contentType: "svg",
     streamedCharCount: 0,
     streamedTextTail: "",
+    testedAt: 0,
     thinkingMs: 0,
     retryAttempt: 0,
     prompt: DEFAULT_PELICAN_PROMPT,
@@ -184,6 +186,7 @@ async function handleDownloadContent(format: PelicanDownloadFormat): Promise<voi
       :streamed-text-tail="streamedTextTail"
       :model-name="modelName"
       :duration-ms="durationMs"
+      :tested-at="testedAt"
       :thinking-ms="thinkingMs"
       :retry-attempt="retryAttempt"
       :bg-theme="pelicanStore.bgTheme"

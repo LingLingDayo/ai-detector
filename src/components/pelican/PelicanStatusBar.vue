@@ -5,7 +5,7 @@ import PelicanDownloadMenu from "./PelicanDownloadMenu.vue";
 import type { PelicanDownloadFormat } from "../../services/pelicanExportTypes";
 import type { PelicanContentType } from "../../stores/pelicanTest";
 import { DEFAULT_REQUEST_RETRY_COUNT } from "../../constants";
-import { formatThinkingDuration } from "../../utils/pelicanFormatters";
+import { formatHistoryTime, formatThinkingDuration } from "../../utils/pelicanFormatters";
 
 const props = withDefaults(
   defineProps<{
@@ -19,6 +19,7 @@ const props = withDefaults(
     streamedTextTail?: string;
     modelName: string;
     durationMs: number;
+    testedAt?: number;
     thinkingMs?: number;
     retryAttempt?: number;
     bgTheme?: "dark" | "light";
@@ -35,6 +36,7 @@ const props = withDefaults(
     contentType: "svg",
     streamedCharCount: 0,
     streamedTextTail: "",
+    testedAt: 0,
     thinkingMs: 0,
     retryAttempt: 0,
     bgTheme: "dark",
@@ -54,6 +56,7 @@ const emit = defineEmits<{
 const displayContent = computed(() => props.content || props.svg || "");
 const typeUpper = computed(() => (props.contentType === "html" ? "HTML" : "SVG"));
 const durationSeconds = computed(() => Math.floor(props.durationMs / 1000));
+const testedAtLabel = computed(() => formatHistoryTime(props.testedAt));
 const thinkingLabel = computed(() => formatThinkingDuration(props.thinkingMs));
 // 重试请求发出后、模型尚未响应前才显示重试进度；模型一旦响应就回到正常的思考/生成文案
 const runningLabel = computed(() => {
@@ -109,6 +112,9 @@ function toggleBgTheme(): void {
       </span>
       <span v-if="showThinking" class="meta-item" title="从模型进入思考阶段到输出首个正文字符的时间">
         思考: <strong>{{ thinkingLabel }}</strong>
+      </span>
+      <span v-if="testedAtLabel && !isRunning" class="meta-item">
+        时间: <strong>{{ testedAtLabel }}</strong>
       </span>
     </div>
 

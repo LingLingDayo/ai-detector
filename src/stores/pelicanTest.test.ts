@@ -715,6 +715,29 @@ describe("鹈鹕测试历史记录提示词归档套件", () => {
 
     expect(store.pelicanHistoryList).toHaveLength(1);
     expect(store.pelicanHistoryList[0].prompt).toBe(DEFAULT_PELICAN_PROMPT);
+    expect(store.testedAt).toBe(store.pelicanHistoryList[0].createdAt);
+    expect(store.testedAt).toBeGreaterThan(0);
+  });
+
+  it("回填历史记录与重置测试时会正确同步或清空 testedAt", () => {
+    storage.clear();
+    const store = newStore();
+
+    store.applyHistoryItem({
+      id: "hist_time_1",
+      createdAt: 1796365380000,
+      baseUrl: "https://api.test.com",
+      apiKey: "sk-***",
+      modelName: "test-model",
+      reasoningEffort: "high",
+      contentType: "svg",
+      content: "<svg></svg>",
+    });
+
+    expect(store.testedAt).toBe(1796365380000);
+
+    store.resetPelicanTest();
+    expect(store.testedAt).toBe(0);
   });
 });
 

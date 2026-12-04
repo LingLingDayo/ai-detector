@@ -344,6 +344,7 @@ export const usePelicanTestStore = defineStore("pelicanTest", () => {
   const streamedCharCount = ref(0);
   const streamedTextTail = ref("");
   const durationMs = ref(0);
+  const testedAt = ref(0);
   /** 单次请求从发出到首个正文字符的思考耗时；仅流式请求有意义 */
   const thinkingMs = ref(0);
   /** 当前为第几次重试（0 表示首次请求） */
@@ -401,7 +402,7 @@ export const usePelicanTestStore = defineStore("pelicanTest", () => {
     showCode.value = show;
   }
 
-  function addPelicanHistoryItem(item: Omit<PelicanHistoryItem, "id" | "createdAt">): void {
+  function addPelicanHistoryItem(item: Omit<PelicanHistoryItem, "id" | "createdAt">): PelicanHistoryItem {
     const newItem: PelicanHistoryItem = {
       ...item,
       id: generateHistoryId(),
@@ -409,6 +410,7 @@ export const usePelicanTestStore = defineStore("pelicanTest", () => {
     };
     const updated = useSettingsStore().appendHistoryEntry(pelicanHistoryList.value, newItem, persistPelicanHistory);
     if (updated) pelicanHistoryList.value = updated;
+    return newItem;
   }
 
   function deletePelicanHistoryItem(id: string): void {
@@ -498,6 +500,7 @@ export const usePelicanTestStore = defineStore("pelicanTest", () => {
     testedModel.value = item.modelName;
     rawResponseText.value = item.content;
     durationMs.value = item.durationMs || 0;
+    testedAt.value = item.createdAt || 0;
     thinkingMs.value = 0;
     retryAttempt.value = 0;
     const historyPrompt = item.prompt?.trim();
@@ -553,6 +556,7 @@ export const usePelicanTestStore = defineStore("pelicanTest", () => {
     if (testStartTime > 0) {
       durationMs.value = Date.now() - testStartTime;
     }
+    testedAt.value = Date.now();
     isPelicanRunning.value = false;
     isPelicanGenerating.value = false;
     streamedCharCount.value = 0;
@@ -592,6 +596,7 @@ export const usePelicanTestStore = defineStore("pelicanTest", () => {
     stopTimer();
     testStartTime = Date.now();
     durationMs.value = 0;
+    testedAt.value = 0;
     thinkingMs.value = 0;
     retryAttempt.value = 0;
     thinkingStartTime = 0;
@@ -713,7 +718,7 @@ export const usePelicanTestStore = defineStore("pelicanTest", () => {
             pelicanContentType.value = contentType;
 
             // 仅在成功生成时归档至历史记录（存储时直接脱敏省略中间部分）
-            addPelicanHistoryItem({
+            const savedItem = addPelicanHistoryItem({
               configName: configName?.trim() || undefined,
               baseUrl,
               apiKey: maskApiKey(apiKey),
@@ -724,6 +729,7 @@ export const usePelicanTestStore = defineStore("pelicanTest", () => {
               durationMs: durationMs.value,
               prompt: promptToSend,
             });
+            testedAt.value = savedItem.createdAt;
 
             hasResult.value = true;
             success = true;
@@ -768,6 +774,7 @@ export const usePelicanTestStore = defineStore("pelicanTest", () => {
         stopTimer();
         rawResponseText.value = lastResponseText;
         durationMs.value = Date.now() - testStartTime;
+        testedAt.value = Date.now();
         errorMsg.value = lastErrMsg;
         hasResult.value = true;
       }
@@ -796,6 +803,7 @@ export const usePelicanTestStore = defineStore("pelicanTest", () => {
     streamedCharCount.value = 0;
     streamedTextTail.value = "";
     durationMs.value = 0;
+    testedAt.value = 0;
     thinkingMs.value = 0;
     retryAttempt.value = 0;
     thinkingStartTime = 0;
@@ -822,6 +830,7 @@ export const usePelicanTestStore = defineStore("pelicanTest", () => {
     streamedCharCount,
     streamedTextTail,
     durationMs,
+    testedAt,
     thinkingMs,
     retryAttempt,
     testedModel,
