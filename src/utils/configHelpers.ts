@@ -1,4 +1,5 @@
 import type { ClientConfig, ConfigItem } from "../types";
+import { splitApiKeyForMask } from "./apiKeyMask";
 
 /**
  * 生成配置项的唯一 ID
@@ -109,15 +110,15 @@ export function generateDuplicateConfigName(
 const API_KEY_EMPTY_TOOLTIP = "API Key 访问凭据，仅保存在本地";
 
 /**
- * 将 API Key 格式化为首尾明文、中间圆点脱敏的预览文本
+ * 将 API Key 格式化为前 5 位与后 4 位明文、中间圆点脱敏的预览文本
  */
 export function maskApiKeyPreview(apiKey?: string): string {
   const trimmed = (apiKey || "").trim();
   if (!trimmed) return "";
-  if (trimmed.length <= 4) return "••••";
-  if (trimmed.length <= 8) return `${trimmed.slice(0, 2)}••••${trimmed.slice(-2)}`;
-  if (trimmed.length <= 12) return `${trimmed.slice(0, 3)}••••••${trimmed.slice(-3)}`;
-  return `${trimmed.slice(0, 6)}••••••${trimmed.slice(-4)}`;
+  const { head, tail } = splitApiKeyForMask(trimmed);
+  if (!head && !tail) return "••••";
+  const mask = trimmed.length > 8 ? "••••••" : "••••";
+  return `${head}${mask}${tail}`;
 }
 
 /**

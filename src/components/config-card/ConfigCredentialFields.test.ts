@@ -220,12 +220,12 @@ describe("ConfigCredentialFields API Key 悬停提示测试", () => {
     expect(blankTitle.toLowerCase()).not.toContain("localstorage");
   });
 
-  it("apiKey 已填写时悬停显示首尾明文与中间圆点脱敏预览", () => {
+  it("apiKey 已填写时悬停显示前 5 后 4 明文与中间圆点脱敏预览", () => {
     const cases: Array<[string, string]> = [
-      ["abcd", "••••"],
+      ["abcd", "a••••"],
       ["sk-test", "sk••••st"],
-      ["sk-123456789", "sk-••••••789"],
-      ["sk-proj-1234567890abcdef", "sk-pro••••••cdef"],
+      ["sk-123456789", "sk-12••••••6789"],
+      ["sk-proj-1234567890abcdef", "sk-pr••••••cdef"],
     ];
 
     for (const [apiKey, expected] of cases) {

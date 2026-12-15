@@ -2,18 +2,17 @@
  * 鹈鹕测试相关格式化工具函数
  */
 
+import { splitApiKeyForMask } from "./apiKeyMask";
+
 /**
- * 对 API Key 进行脱敏，省略中间部分
- * 例如 sk-proj-1234567890abcdef -> sk-pro****cdef
+ * 对 API Key 进行脱敏，显示前 5 位与后 4 位，长度不足时缩减并保证至少隐藏 3 位
+ * 例如 sk-proj-1234567890abcdef -> sk-pr****cdef
  */
 export function maskApiKey(apiKey?: string): string {
   if (!apiKey) return "-";
-  const trimmed = apiKey.trim();
-  if (trimmed.length <= 8) {
-    if (trimmed.length <= 4) return "****";
-    return `${trimmed.slice(0, 2)}****${trimmed.slice(-2)}`;
-  }
-  return `${trimmed.slice(0, 6)}****${trimmed.slice(-4)}`;
+  const { head, tail } = splitApiKeyForMask(apiKey);
+  if (!head && !tail) return "****";
+  return `${head}****${tail}`;
 }
 
 /**

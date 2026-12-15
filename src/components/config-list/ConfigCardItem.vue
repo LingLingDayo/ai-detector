@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import type { ConfigItem } from "../../types";
 import { Copy, Pencil, Trash2 } from "@lucide/vue";
+import { splitApiKeyForMask } from "../../utils/apiKeyMask";
 
 const props = withDefaults(
   defineProps<{
@@ -114,8 +115,9 @@ function handleCardDoubleClick() {
 
 function maskApiKey(key?: string): string {
   if (!key) return "未设置";
-  if (key.length <= 8) return "••••••••";
-  return `${key.slice(0, 4)}••••••••${key.slice(-4)}`;
+  const { head, tail } = splitApiKeyForMask(key);
+  if (!head && !tail) return "••••••••";
+  return `${head}••••••••${tail}`;
 }
 </script>
 
