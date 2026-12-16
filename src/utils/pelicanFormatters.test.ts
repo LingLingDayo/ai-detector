@@ -15,9 +15,9 @@ describe("maskApiKey", () => {
       ["abcde", "a****e"],
       ["abcdef", "ab****f"],
       ["abcdefg", "ab****fg"],
-      ["abcdefgh", "abc****fg"],
+      ["abcdefgh", "abc****gh"],
       ["abcdefghi", "abc****ghi"],
-      ["abcdefghij", "abcd****ghi"],
+      ["abcdefghij", "abcd****hij"],
       ["abcdefghijk", "abcd****hijk"],
       ["abcdefghijkl", "abcde****ijkl"],
     ];
