@@ -165,6 +165,21 @@ describe("modelReasoningRules", () => {
     expect(resolveValidReasoningEffort("gpt-6.2-sol", "none")).toBe("medium");
     expect(resolveValidReasoningEffort("gpt-6.2-sol", "minimal")).toBe("medium");
 
+    const gpt63AstraRule = findModelReasoningRule("gpt-6.3-astra");
+    expect(gpt63AstraRule?.series).toBe("GPT-6.3");
+    expect(gpt63AstraRule?.isOverride).toBe(false);
+    expect(gpt63AstraRule?.allowDisableReasoning).toBe(false);
+    expect(gpt63AstraRule?.defaultEffort).toBe("medium");
+    expect(gpt63AstraRule?.supportedEfforts).toEqual(["low", "medium", "high", "xhigh", "max"]);
+
+    const gpt63AstraPrefixedRule = findModelReasoningRule("openai/gpt-6.3-astra-fast");
+    expect(gpt63AstraPrefixedRule?.series).toBe("GPT-6.3");
+    expect(gpt63AstraPrefixedRule?.allowDisableReasoning).toBe(false);
+    expect(resolveValidReasoningEffort("gpt-6.3-astra", "none")).toBe("medium");
+    expect(resolveValidReasoningEffort("gpt-6.3-astra", "minimal")).toBe("medium");
+    expect(resolveValidReasoningEffort("gpt-6.3-astra", "xhigh")).toBe("xhigh");
+    expect(resolveValidReasoningEffort("gpt-6.3-astra", "max")).toBe("max");
+
     // Grok 系列测试
     const grokRule = findModelReasoningRule("grok-4.6");
     expect(grokRule?.series).toBe("Grok 4.6");

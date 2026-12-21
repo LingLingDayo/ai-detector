@@ -147,6 +147,12 @@ export const SERIES_REASONING_RULES: readonly SeriesReasoningRule[] = [
     supportedEfforts: ["low", "medium", "high", "xhigh", "max"],
     defaultEffort: "medium",
   },
+  {
+    vendor: "OpenAI GPT-6.3",
+    series: "GPT-6.3",
+    supportedEfforts: ["low", "medium", "high", "xhigh", "max"],
+    defaultEffort: "medium",
+  },
 
   // ==================== Zhipu GLM ====================
   {
