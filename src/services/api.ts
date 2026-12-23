@@ -336,19 +336,34 @@ function hasStreamingReasoning(body: string, apiFormat: string): boolean {
   return false;
 }
 
+function parseMeteredJson(source: string) {
+  // 在支持原始 JSON 片段的浏览器里，和 Rust 一样拒绝用小数或科学计数法表示的计数。
+  return JSON.parse(source, (key, value, context?: { source?: string }) => {
+    if (key === "reasoning_tokens" && context?.source && !/^\d+$/.test(context.source)) return undefined;
+    return value;
+  });
+}
+
 function readReasoningTokens(value: any, apiFormat: string): number | undefined {
   if (apiFormat === "anthropic") return undefined;
   const count = apiFormat === "responses" || apiFormat === "openai_responses"
-    ? (value.usage ?? value.response?.usage)?.output_tokens_details?.reasoning_tokens
+    ? (value.response?.usage !== undefined ? value.response.usage : value.usage)?.output_tokens_details?.reasoning_tokens
     : value.usage?.completion_tokens_details?.reasoning_tokens;
   return Number.isSafeInteger(count) && count >= 0 ? count : undefined;
 }
 
-function parseStreamingText(body: string, apiFormat: string): Pick<ProbeResponse, "text" | "reasoning_tokens"> {
+function parseStreamingText(
+  body: string,
+  apiFormat: string,
+  requireCompleteStream = false
+): Pick<ProbeResponse, "text" | "reasoning_tokens"> {
   let content = "";
   let reasoningTokens: number | undefined;
   let finishReason = "";
   let sawSse = false;
+  let sawDone = false;
+  let responsesCompleted = false;
+  const isResponses = apiFormat === "responses" || apiFormat === "openai_responses";
 
   const lines = body.split(/\r?\n/);
   for (const line of lines) {
@@ -356,11 +371,30 @@ function parseStreamingText(body: string, apiFormat: string): Pick<ProbeResponse
     if (!trimmed || trimmed.startsWith(":")) continue;
     if (trimmed.startsWith("data:")) {
       const dataStr = trimmed.slice(5).trim();
-      if (dataStr === "[DONE]") continue;
+      if (dataStr === "[DONE]") {
+        sawDone = true;
+        continue;
+      }
       sawSse = true;
       try {
-        const val = JSON.parse(dataStr);
-        reasoningTokens = readReasoningTokens(val, apiFormat) ?? reasoningTokens;
+        const val = requireCompleteStream ? parseMeteredJson(dataStr) : JSON.parse(dataStr);
+        if (requireCompleteStream) {
+          if (sawDone || val.error || (finishReason && val.choices?.length)) {
+            throw new Error("流式响应异常，本次回答无效");
+          }
+          if (isResponses) {
+            if (val.type === "response.incomplete" || val.type === "response.failed") {
+              throw new Error("流式响应未完整结束，本次回答无效");
+            }
+            if (val.type === "response.completed") {
+              responsesCompleted = !val.response?.status || val.response.status === "completed";
+              reasoningTokens = readReasoningTokens(val, apiFormat);
+            }
+          } else if (val.usage !== undefined) {
+            // 以最后一个汇总帧为准，包括无效或缺少明细的汇总。
+            reasoningTokens = readReasoningTokens(val, apiFormat);
+          }
+        }
         if (val.error?.message) {
           throw new Error(val.error.message);
         }
@@ -375,7 +409,7 @@ function parseStreamingText(body: string, apiFormat: string): Pick<ProbeResponse
               throw new Error("回答因达到 max_tokens 上限被截断，本次回答无效");
             }
           }
-        } else if (apiFormat === "responses" || apiFormat === "openai_responses") {
+        } else if (isResponses) {
           if (val.type === "response.output_text.delta" && typeof val.delta === "string") {
             content += val.delta;
           } else if (val.type === "response.output_text.done" && !content && typeof val.text === "string") {
@@ -406,6 +440,7 @@ function parseStreamingText(body: string, apiFormat: string): Pick<ProbeResponse
           }
         }
       } catch (e) {
+        if (requireCompleteStream) throw e;
         if (e instanceof Error && (e.message.includes("本次回答无效") || e.message.includes("模型拒绝"))) {
           throw e;
         }
@@ -419,10 +454,15 @@ function parseStreamingText(body: string, apiFormat: string): Pick<ProbeResponse
   if (finishReason === "content_filter") {
     throw new Error("回答触发内容安全拦截（content_filter），本次回答无效");
   }
+  if (requireCompleteStream && sawSse && apiFormat !== "anthropic") {
+    if (isResponses ? !responsesCompleted : !sawDone || finishReason !== "stop") {
+      throw new Error("流式响应未完整结束，本次回答无效");
+    }
+  }
 
   if (!sawSse || !content) {
     try {
-      const json = JSON.parse(body);
+      const json = requireCompleteStream ? parseMeteredJson(body) : JSON.parse(body);
       return { text: parseNonStreamingJson(json, apiFormat), reasoning_tokens: readReasoningTokens(json, apiFormat) };
     } catch {}
   }
@@ -801,11 +841,11 @@ export async function sendProbe({
       }
       thinkingMs = resolvedThinkingMs ?? null;
       emitStreamProgress(preview, true);
-      ({ text, reasoning_tokens: reasoningTokens } = parseStreamingText(streamBuffer, apiFormat));
+      ({ text, reasoning_tokens: reasoningTokens } = parseStreamingText(streamBuffer, apiFormat, includeReasoningTokens));
     } else {
       firstResponseReceived = true;
       clearTimeout(timeoutTimer);
-      const json = await res.json();
+      const json = includeReasoningTokens ? parseMeteredJson(await res.text()) : await res.json();
       text = parseNonStreamingJson(json, apiFormat);
       reasoningTokens = readReasoningTokens(json, apiFormat);
     }

@@ -241,7 +241,10 @@ async fn execute_streaming(
 
     let first_chunk_at = Instant::now();
     let mut decoder = SseLineDecoder::new();
-    let mut state = StreamParseState::default();
+    let mut state = StreamParseState {
+        require_complete_stream: mode == ParseMode::StrictProbe && req.include_usage_in_stream,
+        ..Default::default()
+    };
     let mut fallback_raw = Vec::new();
     let mut first_token_ms: Option<u64> = None;
     let mut thinking_tracker = StreamThinkingTracker::new(first_chunk_at);

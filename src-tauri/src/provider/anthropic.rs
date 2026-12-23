@@ -291,7 +291,7 @@ impl LlmProtocol for AnthropicProtocol {
                 usage: extract_usage(value),
                 finish_reason: None,
                 error_message: None,
-                saw_sse_data: false,
+                ..Default::default()
             });
         }
 
@@ -310,7 +310,7 @@ impl LlmProtocol for AnthropicProtocol {
             usage: extract_usage(value),
             finish_reason: None,
             error_message: None,
-            saw_sse_data: false,
+            ..Default::default()
         })
     }
 }

@@ -120,6 +120,8 @@ pub struct StreamParseState {
     pub finish_reason: Option<String>,
     pub error_message: Option<String>,
     pub saw_sse_data: bool,
+    pub require_complete_stream: bool,
+    pub stream_completed: bool,
     pub has_semantic_output: bool,
     pub has_reasoning: bool,
 }

@@ -78,6 +78,27 @@ describe("api 服务模块取消与中断测试套件", () => {
       .toMatchObject({ text: "21", reasoning_tokens: 211 });
   });
 
+  it("最后的无效汇总不复用之前的计数，点阵拒绝不完整的流", async () => {
+    const text = 'data: {"choices":[{"delta":{"content":"21"}}]}';
+    const stop = 'data: {"choices":[{"finish_reason":"stop"}]}';
+    const usage = 'data: {"usage":{"completion_tokens_details":{"reasoning_tokens":10}}}';
+    const done = "data: [DONE]";
+    function feed(...frames: string[]) {
+      vi.stubGlobal("fetch", async () => new Response(frames.join("\n\n")));
+    }
+    feed(text, stop, usage, 'data: {"usage":null}', done);
+    expect((await sendProbe(probe)).reasoning_tokens).toBeUndefined();
+    feed(text, stop, usage);
+    await expect(sendProbe(probe)).rejects.toThrow("未完整结束");
+    expect((await sendProbe({ ...probe, includeReasoningTokens: false })).text).toBe("21");
+    feed(text, usage, done);
+    await expect(sendProbe(probe)).rejects.toThrow("未完整结束");
+    feed(text, stop, usage, text, done);
+    await expect(sendProbe(probe)).rejects.toThrow("流式响应异常");
+    feed('data: {"type":"response.output_text.delta","delta":"21"}');
+    await expect(sendProbe({ ...probe, apiFormat: "responses" })).rejects.toThrow("未完整结束");
+  });
+
   it.each([0, 210, -1, 0.5, "21", null, undefined])("同步与流式回退 JSON 校验用量 %s", async (count) => {
     const details = { reasoning_tokens: count };
     const expected = count === 0 || count === 210 ? count : undefined;
@@ -90,6 +111,13 @@ describe("api 服务模块取消与中断测试套件", () => {
       output_text: "21", usage: { output_tokens_details: details },
     }));
     expect((await sendProbe({ ...probe, apiFormat: "responses" })).reasoning_tokens).toBe(expected);
+  });
+
+  it.each(["1.0", "1e2"])("推理用量仅接受整数字面量，拒绝 %s", async (count) => {
+    vi.stubGlobal("fetch", async () => new Response(
+      '{"choices":[{"message":{"content":"21"}}],"usage":{"completion_tokens_details":{"reasoning_tokens":' + count + '}}}'
+    ));
+    expect((await sendProbe({ ...probe, stream: false })).reasoning_tokens).toBeUndefined();
   });
 
   it("当 signal 已处于 aborted 状态时，sendProbe 立即抛出 AbortError", async () => {

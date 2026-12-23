@@ -70,10 +70,16 @@ pub fn feed_sse_data_line(
 ) -> AppResult<()> {
     if data == "[DONE]" {
         state.saw_sse_data = true;
+        if protocol.format() == super::types::ApiFormat::ChatCompletions {
+            state.stream_completed = true;
+        }
         return Ok(());
     }
     state.saw_sse_data = true;
     let Ok(value) = serde_json::from_str::<serde_json::Value>(data) else {
+        if state.require_complete_stream {
+            return Err(AppError::UpstreamProtocol("流式响应数据损坏".to_string()));
+        }
         return Ok(());
     };
     protocol.apply_stream_event(&value, state, mode)
@@ -139,6 +145,43 @@ pub fn parse_sse_str(
 mod tests {
     use super::*;
     use crate::provider::openai_chat::OpenAiChatProtocol;
+    use crate::provider::openai_responses::OpenAiResponsesProtocol;
+
+    fn metered_stream(protocol: &dyn LlmProtocol, frames: &[&str]) -> AppResult<Option<u64>> {
+        let mut state = StreamParseState {
+            require_complete_stream: true,
+            ..Default::default()
+        };
+        for frame in frames {
+            feed_sse_data_line(frame, protocol, ParseMode::StrictProbe, &mut state)?;
+        }
+        protocol.validate_stream_finish(&state, ParseMode::StrictProbe)?;
+        Ok(state.usage.reasoning_tokens)
+    }
+
+    #[test]
+    fn metered_chat_requires_complete_stream_and_uses_final_summary() {
+        let chat = &OpenAiChatProtocol;
+        let text = r#"{"choices":[{"delta":{"content":"21"}}]}"#;
+        let stop = r#"{"choices":[{"finish_reason":"stop"}]}"#;
+        let usage = r#"{"usage":{"completion_tokens_details":{"reasoning_tokens":210}}}"#;
+        let done = "[DONE]";
+        assert_eq!(metered_stream(chat, &[text, stop, usage, done]).unwrap(), Some(210));
+        assert!(metered_stream(chat, &[text, stop, usage]).is_err());
+        assert!(metered_stream(chat, &[text, usage, done]).is_err());
+        assert!(metered_stream(chat, &[text, stop, usage, text, done]).is_err());
+        let invalid = r#"{"usage":null}"#;
+        assert_eq!(metered_stream(chat, &[text, stop, usage, invalid, done]).unwrap(), None);
+    }
+
+    #[test]
+    fn metered_responses_requires_completed_usage() {
+        let responses = &OpenAiResponsesProtocol;
+        let initial = r#"{"type":"response.created","response":{"usage":{"output_tokens_details":{"reasoning_tokens":0}}}}"#;
+        let complete = r#"{"type":"response.completed","response":{"status":"completed"}}"#;
+        assert!(metered_stream(responses, &[initial]).is_err());
+        assert_eq!(metered_stream(responses, &[initial, complete]).unwrap(), None);
+    }
 
     #[test]
     fn test_sse_decoder_handles_split_utf8_chunks_and_crlf() {

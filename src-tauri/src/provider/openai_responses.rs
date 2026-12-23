@@ -29,7 +29,9 @@ fn extract_usage(value: &Value) -> ChatUsage {
     ChatUsage {
         input_tokens: object_value_as_u64(usage, &["input_tokens", "prompt_tokens"]),
         output_tokens: object_value_as_u64(usage, &["output_tokens", "completion_tokens"]),
-        reasoning_tokens: usage
+        reasoning_tokens: value
+            .pointer("/response/usage")
+            .unwrap_or(usage)
             .pointer("/output_tokens_details/reasoning_tokens")
             .and_then(Value::as_u64),
         cached_tokens: details.and_then(|details| {
@@ -230,6 +232,19 @@ impl LlmProtocol for OpenAiResponsesProtocol {
             state.response_model = Some(model);
         }
         let usage = extract_usage(value);
+        if state.require_complete_stream {
+            let event = value.get("type").and_then(Value::as_str);
+            if matches!(event, Some("response.incomplete" | "response.failed")) {
+                return Err(AppError::UpstreamProtocol("流式回答未完整结束".to_string()));
+            }
+            if event == Some("response.completed") {
+                state.stream_completed = value
+                    .pointer("/response/status")
+                    .and_then(Value::as_str)
+                    .map_or(true, |status| status == "completed");
+                state.usage.reasoning_tokens = usage.reasoning_tokens;
+            }
+        }
         if usage.has_any() {
             state.usage.merge(&usage);
         }
@@ -267,6 +282,9 @@ impl LlmProtocol for OpenAiResponsesProtocol {
     }
 
     fn validate_stream_finish(&self, state: &StreamParseState, mode: ParseMode) -> AppResult<()> {
+        if state.require_complete_stream && state.saw_sse_data && !state.stream_completed {
+            return Err(AppError::UpstreamProtocol("流式回答未完整结束".to_string()));
+        }
         if mode == ParseMode::StrictProbe {
             if let Some(reason) = state.finish_reason.as_deref() {
                 if reason == "length" {
@@ -322,7 +340,7 @@ impl LlmProtocol for OpenAiResponsesProtocol {
             usage: extract_usage(value),
             finish_reason: None,
             error_message: None,
-            saw_sse_data: false,
+            ..Default::default()
         })
     }
 }

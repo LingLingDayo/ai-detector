@@ -267,6 +267,17 @@ impl LlmProtocol for OpenAiChatProtocol {
             state.response_model = Some(model);
         }
         let usage = extract_usage(value);
+        if state.require_complete_stream {
+            if state.stream_completed
+                || (state.finish_reason.is_some() && value.pointer("/choices/0").is_some())
+            {
+                return Err(AppError::UpstreamProtocol("结束后仍收到模型输出".to_string()));
+            }
+            // 最后一份用量汇总具有决定性，缺失明细时不能沿用中间帧的计数。
+            if value.get("usage").is_some() {
+                state.usage.reasoning_tokens = usage.reasoning_tokens;
+            }
+        }
         if usage.has_any() {
             state.usage.merge(&usage);
         }
@@ -308,6 +319,12 @@ impl LlmProtocol for OpenAiChatProtocol {
         if mode == ParseMode::StrictProbe {
             if let Some(reason) = state.finish_reason.as_deref() {
                 check_finish_reason(reason)?;
+            }
+            if state.require_complete_stream
+                && state.saw_sse_data
+                && (!state.stream_completed || state.finish_reason.as_deref() != Some("stop"))
+            {
+                return Err(AppError::UpstreamProtocol("流式回答未完整结束".to_string()));
             }
         }
         Ok(())
@@ -357,7 +374,7 @@ impl LlmProtocol for OpenAiChatProtocol {
                     .and_then(|r| r.as_str())
                     .map(|s| s.to_string()),
                 error_message: None,
-                saw_sse_data: false,
+                ..Default::default()
             });
         }
 
@@ -377,7 +394,7 @@ impl LlmProtocol for OpenAiChatProtocol {
             usage: extract_usage(value),
             finish_reason: None,
             error_message: None,
-            saw_sse_data: false,
+            ..Default::default()
         })
     }
 }
