@@ -33,7 +33,7 @@ const modeOptions = computed<SegmentedOption[]>(() => [
   {
     value: "candy",
     label: "糖果测试",
-    title: "通过 3 道动态糖果组合逻辑推理题，检验模型长逻辑链推理能力与是否存在降智",
+    title: "糖果、徽章、点阵推理测试，支持单题或三题",
     indicator: Boolean(props.candyRunning),
     indicatorTitle: "糖果测试进行中",
   },

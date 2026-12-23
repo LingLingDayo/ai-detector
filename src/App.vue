@@ -19,6 +19,7 @@ import ConfirmModal from "./components/common/ConfirmModal.vue";
 import ProgressCard from "./components/ProgressCard.vue";
 import ResultCard from "./components/ResultCard.vue";
 import CandyResultCard from "./components/CandyResultCard.vue";
+import CandyQuestionControls from "./components/candy/CandyQuestionControls.vue";
 import PelicanTestCard from "./components/PelicanTestCard.vue";
 import ConnectionTestCard from "./components/connection/ConnectionTestCard.vue";
 import TestHistoryModal from "./components/history/TestHistoryModal.vue";
@@ -274,14 +275,18 @@ function handleGlobalKeydown(event: KeyboardEvent): void {
           :has-started="candyStore.hasStarted"
           :detail-modal-open="candyStore.isDetailModalOpen"
           :detail-modal-index="candyStore.selectedDetailIndex"
-          modal-title="糖果题目与模型回答详情"
-          refresh-button-title="重新随机生成 3 道糖果逻辑推理题"
+          modal-title="题目与模型回答详情"
+          :refresh-button-title="candyStore.selectedTemplate === 'candy' ? '重新生成随机糖果题' : ''"
           @refresh-questions="candyStore.refreshQuestions"
           @refresh-single-question="candyStore.refreshSingleQuestion"
           @retry-single-question="candyStore.retrySingleQuestion"
           @open-detail="candyStore.openDetailModal"
           @close-detail="candyStore.closeDetailModal"
-        />
+        >
+          <template #controls>
+            <CandyQuestionControls />
+          </template>
+        </ProgressCard>
 
         <!-- 糖果测试诊断报告卡片 -->
         <CandyResultCard

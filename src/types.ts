@@ -87,6 +87,8 @@ export type TauriInvokeFn = <T = unknown>(
 
 export type StepStatus = "pending" | "working" | "done" | "error" | "cancelled";
 
+export type CandyTemplate = "candy" | "badge" | "dot_matrix";
+
 export interface ProbeStepItem {
   id: number;
   state: StepStatus;
@@ -99,61 +101,63 @@ export interface ProbeStepItem {
   error?: string;
   expectedAnswer?: number;
   modelAnswer?: number | null;
-  isCorrect?: boolean;
+  template?: CandyTemplate;
+  reasoningTokens?: number;
+  maxReasoningTokens?: number;
+  isCorrect?: boolean | null;
   optimalCircle?: number;
   optimalStar?: number;
   durationMs?: number;
 }
 
-export interface CandyChallenge {
-  id: string;
+export interface CandyCounts {
   circleApple: number;
   circlePeach: number;
   circleWatermelon: number;
   starApple: number;
   starPeach: number;
   starWatermelon: number;
-  expectedAnswer: number;
   optimalCircle: number;
   optimalStar: number;
+}
+
+export interface CandyChallenge extends Partial<CandyCounts> {
+  id: string;
+  template?: CandyTemplate; // 旧版糖果题和 Rust 随机题没有模板标识
+  expectedAnswer: number;
+  maxReasoningTokens?: number;
   prompt: string;
 }
 
 export interface CandyEvaluationResult {
   extractedAnswer: number | null;
-  isCorrect: boolean;
+  isCorrect: boolean | null;
+  reasoningTokens?: number;
+  error?: string;
 }
 
-export interface CandyStepDiagnostic {
+export interface CandyStepDiagnostic extends Omit<CandyChallenge, "id"> {
   index: number;
-  prompt: string;
-  circleApple: number;
-  circlePeach: number;
-  circleWatermelon: number;
-  starApple: number;
-  starPeach: number;
-  starWatermelon: number;
-  expectedAnswer: number;
-  optimalCircle: number;
-  optimalStar: number;
   modelAnswer: number | null;
-  isCorrect: boolean;
+  isCorrect: boolean | null;
+  reasoningTokens?: number;
   answer?: string;
   error?: string;
   durationMs?: number;
 }
 
 export interface CandyAnalysisResult {
-  passed: boolean;
+  template?: CandyTemplate;
+  passed: boolean | null;
   correctCount: number;
   totalCount: number;
-  accuracy: number;
+  accuracy: number | null;
   avgDurationMs: number;
   totalDurationMs: number;
   diagnostics: CandyStepDiagnostic[];
 }
 
-export interface CandyHistoryItem {
+export interface CandyHistoryItem extends CandyAnalysisResult {
   id: string;
   createdAt: number;
   configName?: string;
@@ -161,13 +165,6 @@ export interface CandyHistoryItem {
   apiKey: string; // 存储时已脱敏
   modelName: string;
   reasoningEffort: string;
-  passed: boolean;
-  correctCount: number;
-  totalCount: number;
-  accuracy: number;
-  avgDurationMs: number;
-  totalDurationMs: number;
-  diagnostics: CandyStepDiagnostic[];
 }
 
 export interface StatusAlertInfo {

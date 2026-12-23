@@ -3,7 +3,9 @@ import { computed } from "vue";
 import { Copy, Check, Info } from "@lucide/vue";
 import type { CandyAnalysisResult, CandyHistoryItem } from "../types";
 import { useClipboard } from "../composables/useClipboard";
-import { formatHistoryTime } from "../utils/pelicanFormatters";
+import { candyTemplateLabel } from "../data/candyTemplates";
+import { candyPassRule, candyStepVerdict, candyVerdict } from "../utils/candyEvaluation";
+import { candyAccuracy, candyDetail, candySummary, candyUsage } from "../utils/candyFormatters";
 import { formatDurationMs } from "../utils/connectionMetrics";
 import { useCandyTestStore } from "../stores";
 
@@ -26,44 +28,22 @@ const displayModelName = computed(() => {
   );
 });
 
-const displayVerdict = computed(() => {
-  const baseVerdict = props.analysis?.passed ? "测试通过" : "测试未通过";
-  return displayModelName.value ? `${displayModelName.value} ${baseVerdict}` : baseVerdict;
+const verdictSubtext = computed(() => {
+  const result = props.analysis;
+  if (!result) return "";
+  const unknown = result.diagnostics.filter(d => d.isCorrect === null).length;
+  if (result.totalCount === 1) {
+    const d = result.diagnostics[0];
+    return `${candyTemplateLabel(d.template)} · ${candyStepVerdict(d)}`;
+  }
+  if (unknown) return `${unknown} 题无法判定，未计入达标率`;
+  return `${result.correctCount}/${result.totalCount} 题达标`;
 });
 
-function percentFormat(val: number): string {
-  return `${(val * 100).toFixed(1)}%`;
-}
-
-function getVerdictSubtext(analysis: CandyAnalysisResult): string {
-  if (analysis.correctCount >= analysis.totalCount) {
-    return "满分通过 · 长逻辑链推理完整";
-  }
-  if (analysis.passed) {
-    return `达标通过 · 答对 ${analysis.correctCount}/${analysis.totalCount} 题`;
-  }
-  if (analysis.correctCount === 1) {
-    return "未达标 · 疑似降智或推理偶发截断";
-  }
-  return "未通过 · 疑似严重降智或思考链被截断";
-}
-
 function handleCopyResult(): void {
-  if (!props.analysis) return;
-  const item = props.historyItem;
-  const modelName = displayModelName.value || "未知模型";
-  const verdict = props.analysis.passed ? "测试通过" : "测试未通过";
-  const acc = percentFormat(props.analysis.accuracy);
-  const details = props.analysis.diagnostics
-    .map(
-      (d) =>
-        `第${d.index + 1}题: 答案 ${d.expectedAnswer} / 回答 ${d.modelAnswer ?? "未识别"} (${d.isCorrect ? "正确" : "错误"})`
-    )
-    .join("\n");
-  const timeStr = formatHistoryTime(item?.createdAt || Date.now());
-
-  const text = `【糖果测试诊断结果】\n调用模型: ${modelName}\n测试结论: ${verdict} (${props.analysis.correctCount}/${props.analysis.totalCount}，准确率 ${acc})\n平均耗时: ${formatDurationMs(props.analysis.avgDurationMs)}\n${details}\n测试时间: ${timeStr}`;
-  copy(text);
+  if (props.analysis) {
+    copy(candySummary(props.analysis, displayModelName.value, props.historyItem?.createdAt));
+  }
 }
 </script>
 
@@ -75,15 +55,10 @@ function handleCopyResult(): void {
   >
     <div class="card-header">
       <div class="header-title-group">
-        <h2 title="通过 3 道动态糖果组合逻辑题，检验模型长逻辑链推理能力并判断是否存在降智">
-          糖果测试诊断报告
-        </h2>
-        <span
-          class="candidate-scope-badge"
-          title="连续 3 道题中答对 2 题及以上即判定通过"
-        >
+        <h2>糖果测试诊断报告</h2>
+        <span class="candidate-scope-badge" :title="candyPassRule(analysis.totalCount)">
           <Info :size="11" class="badge-icon" />
-          <span>3 题答对 ≥ 2 题即通过</span>
+          <span>{{ candyPassRule(analysis.totalCount) }}</span>
         </span>
       </div>
       <button
@@ -102,27 +77,27 @@ function handleCopyResult(): void {
     <div class="winner-hero" id="candy-winner-hero">
       <div
         class="hero-item"
-        :class="analysis.passed ? 'primary passed' : 'failed'"
-        title="连续 3 题答对 ≥ 2 题即为测试通过"
+        :class="analysis.passed === null ? 'unknown' : analysis.passed ? 'primary passed' : 'failed'"
+        :title="candyPassRule(analysis.totalCount)"
       >
-        <span class="hero-label">智力测试结论</span>
+        <span class="hero-label">测试结论</span>
         <strong class="hero-val">
-          {{ displayVerdict }}
+          {{ displayModelName }} {{ candyVerdict(analysis.passed) }}
         </strong>
         <div class="hero-prob-bar">
           <span class="hero-prob-text">
-            {{ getVerdictSubtext(analysis) }}
+            {{ verdictSubtext }}
           </span>
         </div>
       </div>
 
-      <div class="hero-item" title="3 道动态糖果题的正确题数与准确率">
-        <span class="hero-label">正确题数 / 准确率</span>
+      <div class="hero-item" title="达标率仅统计可判定的题目">
+        <span class="hero-label">达标题数 / 总题数</span>
         <strong class="hero-val">
           {{ analysis.correctCount }} / {{ analysis.totalCount }}
         </strong>
         <span class="hero-sub">
-          准确率 {{ percentFormat(analysis.accuracy) }}
+          达标率 {{ candyAccuracy(analysis.accuracy) }}
         </span>
       </div>
 
@@ -143,22 +118,23 @@ function handleCopyResult(): void {
         v-for="d in analysis.diagnostics"
         :key="d.index"
         class="diag-pill clickable"
-        :class="d.isCorrect ? 'accepted' : 'rejected'"
-        title="点击查看该题完整题目、正确答案与模型推理过程"
+        :class="d.isCorrect === null ? 'unknown' : d.isCorrect ? 'accepted' : 'rejected'"
+        :title="candyDetail(d)"
         @click="candyStore.openDetailModal(d.index)"
       >
-        测试 {{ d.index + 1 }}: 答案 {{ d.expectedAnswer }} / 回答 {{ d.modelAnswer ?? "未识别" }} · {{ d.isCorrect ? "正确" : "错误" }}
+        第 {{ d.index + 1 }} 题 · {{ candyStepVerdict(d) }}
+        <template v-if="d.template === 'dot_matrix'"> · {{ candyUsage(d) }}</template>
       </span>
     </div>
 
-    <!-- 3 题明细对比表格 -->
+    <!-- 逐题判定依据 -->
     <div class="table-container">
       <table class="results-table">
         <thead>
           <tr>
-            <th style="width: 84px">题号</th>
-            <th style="min-width: 210px">糖果数量分布 (圆形 / 五角星)</th>
-            <th style="width: 125px">正确答案 (最优解)</th>
+            <th style="width: 84px">模板</th>
+            <th>数量分布 / 推理用量</th>
+            <th style="width: 125px">正确答案</th>
             <th style="width: 72px; text-align: center">模型答案</th>
             <th style="width: 78px; text-align: center">响应耗时</th>
             <th style="width: 88px; text-align: center">判定结果</th>
@@ -176,25 +152,29 @@ function handleCopyResult(): void {
             <td>
               <div class="test-index-cell">
                 <span class="rank-pill">{{ d.index + 1 }}</span>
-                <span class="test-index-label">测试 {{ d.index + 1 }}</span>
+                <span class="test-index-label">{{ candyTemplateLabel(d.template) }}</span>
               </div>
             </td>
             <td>
-              <span class="dist-tag">
-                圆(苹{{ d.circleApple }}·桃{{ d.circlePeach }}·瓜{{ d.circleWatermelon }}) /
-                星(苹{{ d.starApple }}·桃{{ d.starPeach }}·瓜{{ d.starWatermelon }})
+              <span v-if="d.template === 'dot_matrix'" class="dist-tag">{{ candyUsage(d) }}</span>
+              <span v-else-if="d.template === 'badge'" class="dist-tag" title="铜质 / 银质 / 铝质">
+                波纹边 {{ d.circleApple }}/{{ d.circlePeach }}/{{ d.circleWatermelon }} · 锯齿边 {{ d.starApple }}/{{ d.starPeach }}/{{ d.starWatermelon }}
+              </span>
+              <span v-else class="dist-tag" title="苹果味 / 桃子味 / 西瓜味">
+                圆形 {{ d.circleApple }}/{{ d.circlePeach }}/{{ d.circleWatermelon }} · 五角星 {{ d.starApple }}/{{ d.starPeach }}/{{ d.starWatermelon }}
               </span>
             </td>
             <td style="white-space: nowrap">
               <strong class="expected-val">{{ d.expectedAnswer }}</strong>
-              <span class="optimal-sub">
+              <span v-if="d.template === 'badge'" class="optimal-sub">(波{{ d.optimalCircle }}+锯{{ d.optimalStar }})</span>
+              <span v-else-if="d.template !== 'dot_matrix'" class="optimal-sub">
                 (圆{{ d.optimalCircle }}+星{{ d.optimalStar }})
               </span>
             </td>
             <td style="text-align: center">
               <strong
                 class="model-ans-val"
-                :class="d.isCorrect ? 'ans-correct' : 'ans-wrong'"
+                :class="d.isCorrect === null ? 'unknown' : d.isCorrect ? 'ans-correct' : 'ans-wrong'"
               >
                 {{ d.modelAnswer ?? "未识别" }}
               </strong>
@@ -205,9 +185,10 @@ function handleCopyResult(): void {
             <td style="text-align: center">
               <span
                 class="verdict-badge"
-                :class="d.isCorrect ? 'verdict-pass' : 'verdict-fail'"
+                :title="d.error"
+                :class="d.isCorrect === null ? 'unknown' : d.isCorrect ? 'verdict-pass' : 'verdict-fail'"
               >
-                {{ d.isCorrect ? "回答正确" : d.answer ? "回答错误" : "请求失败" }}
+                {{ candyStepVerdict(d) }}
               </span>
             </td>
           </tr>
@@ -278,6 +259,13 @@ function handleCopyResult(): void {
         opacity: 1;
       }
     }
+  }
+
+  .unknown,
+  .winner-hero .hero-item.unknown {
+    background: var(--warning-bg);
+    color: var(--warning-text);
+    .hero-val { color: var(--warning-text); }
   }
 
   .winner-hero {

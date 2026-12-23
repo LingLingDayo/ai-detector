@@ -130,6 +130,24 @@ function createMockSnapshot(): DataSnapshot {
 }
 
 describe("dataTransfer 数据导入导出服务", () => {
+  it("点阵单题导出导入保留无法判定的结论、题面与推理上限", async () => {
+    const snapshot = createMockSnapshot();
+    snapshot.candyHistory.push({
+      ...snapshot.candyHistory[0], id: "dot", template: "dot_matrix", totalCount: 1,
+      passed: null, accuracy: null, correctCount: 0,
+      diagnostics: [{
+        index: 0, template: "dot_matrix", prompt: "点阵题面", expectedAnswer: 21, modelAnswer: 21,
+        answer: "21", maxReasoningTokens: 210, isCorrect: null, error: "推理用量缺失或无效，无法判定",
+      }],
+    });
+    const pkg = await buildExportPayload(snapshot, {
+      selectedGroupIds: new Set(), selectedConfigIds: new Set(),
+      selectedHistoryTypes: new Set(["candy"]), includeSettings: false,
+    }, { encrypt: false });
+    const parsed = await parseImportPayload(pkg.bytes);
+    expect(parsed.data.candyHistory).toEqual(snapshot.candyHistory);
+  });
+
   it("不包含鹈鹕历史时输出纯 JSON 并可完整往返", async () => {
     const snapshot = createMockSnapshot();
     const selection: DataSelectionScope = {

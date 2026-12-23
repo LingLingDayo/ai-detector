@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { X } from "@lucide/vue";
 import type { ProbeStepItem } from "../../types";
+import { candyTemplateLabel } from "../../data/candyTemplates";
 
 withDefaults(
   defineProps<{
@@ -25,7 +26,7 @@ const emit = defineEmits<{
       <h3 :id="`modal-title-${activeIndex}`" class="probe-modal-title">
         {{ title }}
       </h3>
-      <div class="step-nav-tabs">
+      <div v-if="steps.length > 1" class="step-nav-tabs">
         <button
           v-for="(stepItem, idx) in steps"
           :key="stepItem.id"
@@ -36,11 +37,12 @@ const emit = defineEmits<{
             working: stepItem.state === 'working',
             done: stepItem.state === 'done',
             error: stepItem.state === 'error',
+            unknown: stepItem.isCorrect === null,
           }"
           @click="emit('selectStep', idx)"
         >
           <span class="tab-index">{{ idx + 1 }}</span>
-          <span class="tab-label">测试 {{ idx + 1 }}</span>
+          <span class="tab-label">{{ stepItem.template ? candyTemplateLabel(stepItem.template) : `测试 ${idx + 1}` }}</span>
           <span class="tab-dot"></span>
         </button>
       </div>
@@ -153,6 +155,10 @@ const emit = defineEmits<{
         &.error .tab-dot {
           background: var(--danger);
           opacity: 1;
+        }
+
+        &.unknown .tab-dot {
+          background: var(--warning-text);
         }
       }
     }

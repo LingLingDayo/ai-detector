@@ -510,7 +510,7 @@ export async function parseImportPayload(
           Boolean(
             item &&
               typeof item.id === "string" &&
-              typeof item.passed === "boolean" &&
+              (typeof item.passed === "boolean" || item.passed === null) &&
               Array.isArray(item.diagnostics)
           )
       )

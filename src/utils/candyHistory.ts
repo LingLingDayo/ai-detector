@@ -11,7 +11,7 @@ export function loadInitialCandyHistory(): CandyHistoryItem[] {
         (item): item is CandyHistoryItem =>
           Boolean(
             item &&
-              typeof item.passed === "boolean" &&
+              (typeof item.passed === "boolean" || item.passed === null) &&
               typeof item.correctCount === "number" &&
               Array.isArray(item.diagnostics)
           )

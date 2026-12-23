@@ -3,6 +3,11 @@ import { computed } from "vue";
 import { MessagesSquare, Zap } from "@lucide/vue";
 import { SegmentedControl, type SegmentedOption } from "../common";
 import type { ActiveTestMode, ConnectionTestMode } from "../../types";
+import { useCandyTestStore } from "../../stores/candyTest";
+import { candyTemplateLabel } from "../../data/candyTemplates";
+import { candyPassRule } from "../../utils/candyEvaluation";
+
+const candy = useCandyTestStore();
 
 const props = defineProps<{
   activeMode: ActiveTestMode;
@@ -43,6 +48,8 @@ const startButtonLabel = computed(() => {
   }
   return props.showCancelState
     ? "取消测试"
+    : props.activeMode === "candy" && props.hasResult
+    ? "重新测试"
     : props.hasResult
     ? "重新生成"
     : "开始测试";
@@ -61,20 +68,17 @@ const startButtonTitle = computed(() => {
   if (props.showCancelState) {
     return "点击取消当前正在进行的测试";
   }
+  if (props.activeMode === "candy") {
+    return `执行 ${candy.totalCount} 题${candyTemplateLabel(candy.selectedTemplate)}测试，${candyPassRule(candy.totalCount)}`;
+  }
   if (props.hasResult) {
     if (props.activeMode === "probe") {
       return "重新执行 3 轮探测并计算模型归因";
-    }
-    if (props.activeMode === "candy") {
-      return "重新执行 3 题糖果逻辑推理测试";
     }
     return "重新发起鹈鹕测试，让 AI 重新绘制 SVG";
   }
   if (props.activeMode === "probe") {
     return "执行 3 轮探测，并在统一库中比对归因";
-  }
-  if (props.activeMode === "candy") {
-    return "执行 3 题糖果组合逻辑推理测试（答对 ≥ 2 题通过）";
   }
   return "发起鹈鹕测试，让 AI 绘制骑自行车 SVG";
 });

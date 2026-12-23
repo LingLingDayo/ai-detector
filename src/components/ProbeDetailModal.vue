@@ -75,6 +75,8 @@ function selectStep(idx: number): void {
         <div class="probe-modal-body">
           <ProbePromptSection
             :prompt="currentStep.prompt"
+            :question-template="currentStep.template"
+            :max-reasoning-tokens="currentStep.maxReasoningTokens"
             :expected-count="currentStep.expectedCount"
             :expected-answer="currentStep.expectedAnswer"
             :optimal-circle="currentStep.optimalCircle"
@@ -92,6 +94,7 @@ function selectStep(idx: number): void {
 
         <!-- 弹窗底栏 -->
         <ProbeModalFooter
+          v-if="steps.length > 1"
           :active-index="activeIndex"
           :total-steps="steps.length"
           @select-step="selectStep"

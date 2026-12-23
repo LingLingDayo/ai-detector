@@ -1,5 +1,5 @@
 import { defineStore } from "pinia";
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import {
   fetchCandyChallenges,
   fetchSingleCandyChallenge,
@@ -10,6 +10,7 @@ import type {
   CandyAnalysisResult,
   CandyChallenge,
   CandyHistoryItem,
+  CandyTemplate,
   ClientConfig,
   ProbeStepItem,
   StatusAlertInfo,
@@ -25,7 +26,11 @@ import {
 import { executeSingleCandy } from "../services/candyRunner";
 import { isTauriApp } from "../services/api";
 import {
-  collectCandyNetworkErrors,
+  candyPassRule,
+  candyStatusAlert,
+  candyStatusDesc,
+  candyStepFromDiagnostic,
+  candyVerdict,
   createCancelledCandySteps,
   createFailedCandyStep,
   createInitialCandySteps,
@@ -34,9 +39,16 @@ import {
 } from "../utils/candyEvaluation";
 import { computeProgress, computeRunningStatusDesc } from "../utils/probeEvaluation";
 import { importHistoryItems } from "../utils/historyImport";
+import { CANDY_TEMPLATES, DOT_MATRIX_LIMIT } from "../data/candyTemplates";
+import { useToast } from "../composables/useToast";
 
-const CANDY_INTRO_DESC =
-  "通过 3 道动态糖果组合逻辑题，检验模型长逻辑链推理能力并判断是否存在降智（答对 ≥ 2 题即判定通过）";
+function createChallenges(template: CandyTemplate, count: number): CandyChallenge[] {
+  if (template === "candy") {
+    return generateCandyChallengesSync(count).map(ch => ({ ...ch, template }));
+  }
+  const fixed = CANDY_TEMPLATES[template].challenge;
+  return Array.from({ length: count }, (_, index) => ({ ...fixed, id: `${template}-${index + 1}` }));
+}
 
 type ResolvedCandyOptions = {
   baseUrl: string;
@@ -54,9 +66,20 @@ export const useCandyTestStore = defineStore("candyTest", () => {
   const hasResult = ref(false);
   const progressPercent = ref(0);
   const completedCount = ref(0);
-  const totalCount = 3;
+  const currentChallenges = ref<CandyChallenge[]>(createChallenges("candy", 3));
+  const selectedTemplate = computed(() => currentChallenges.value[0].template ?? "candy");
+  const totalCount = computed(() => currentChallenges.value.length);
+  const introDesc = computed(() => {
+    const rule = candyPassRule(totalCount.value);
+    if (selectedTemplate.value === "candy") return `随机生成 ${totalCount.value} 道糖果题 · ${rule}`;
+    const mode = totalCount.value === 1 ? "固定题" : "同一题独立测试 3 次";
+    if (selectedTemplate.value === "dot_matrix") {
+      return `${mode} · 仅接受 21，推理用量 ≤ ${DOT_MATRIX_LIMIT} token（GPT-6.3-Astra）`;
+    }
+    return `${mode} · ${rule}`;
+  });
   const statusTitle = ref("糖果测试题目");
-  const statusDesc = ref(CANDY_INTRO_DESC);
+  const statusDesc = ref(introDesc.value);
   const statusAlert = ref<StatusAlertInfo | null>(null);
   const analysisResult = ref<CandyAnalysisResult | null>(null);
   const currentCandyHistoryItem = ref<CandyHistoryItem | null>(null);
@@ -67,7 +90,7 @@ export const useCandyTestStore = defineStore("candyTest", () => {
   const selectedDetailIndex = ref(0);
 
   function openDetailModal(index: number = 0): void {
-    selectedDetailIndex.value = Math.max(0, Math.min(totalCount - 1, index));
+    selectedDetailIndex.value = Math.max(0, Math.min(totalCount.value - 1, index));
     isDetailModalOpen.value = true;
   }
 
@@ -102,8 +125,6 @@ export const useCandyTestStore = defineStore("candyTest", () => {
     return { added, skipped };
   }
 
-  const currentChallenges = ref<CandyChallenge[]>(generateCandyChallengesSync(totalCount));
-
   let sessionId = 0;
   const stepAbortControllers = new Map<number, AbortController>();
   const stepTickets = new Map<number, number>();
@@ -113,157 +134,100 @@ export const useCandyTestStore = defineStore("candyTest", () => {
   const steps = ref<ProbeStepItem[]>(createInitialCandySteps(currentChallenges.value));
 
   function applyHistoryItem(item: CandyHistoryItem): void {
-    if (Array.isArray(item.diagnostics) && item.diagnostics.length > 0) {
-      currentChallenges.value = item.diagnostics.map((d, idx) => ({
-        id: `candy-hist-${item.id}-${idx + 1}`,
-        circleApple: d.circleApple,
-        circlePeach: d.circlePeach,
-        circleWatermelon: d.circleWatermelon,
-        starApple: d.starApple,
-        starPeach: d.starPeach,
-        starWatermelon: d.starWatermelon,
-        expectedAnswer: d.expectedAnswer,
-        optimalCircle: d.optimalCircle,
-        optimalStar: d.optimalStar,
-        prompt: d.prompt,
-      }));
-
-      steps.value = item.diagnostics.map((d, idx) => ({
-        id: idx,
-        state: d.isCorrect ? "done" : "error",
-        stateText: d.isCorrect ? "回答正确" : d.answer ? "回答错误" : "请求失败",
-        statText: d.isCorrect
-          ? `答 ${d.modelAnswer} · 正确`
-          : d.modelAnswer !== null
-          ? `答 ${d.modelAnswer} (正确 ${d.expectedAnswer})`
-          : `答案: ${d.expectedAnswer}`,
-        prompt: d.prompt,
-        expectedAnswer: d.expectedAnswer,
-        optimalCircle: d.optimalCircle,
-        optimalStar: d.optimalStar,
-        modelAnswer: d.modelAnswer,
-        isCorrect: d.isCorrect,
-        answer: d.answer,
-        error: d.error,
-        durationMs: d.durationMs,
-      }));
-    }
-
-    analysisResult.value = {
-      passed: item.passed,
-      correctCount: item.correctCount,
-      totalCount: item.totalCount || totalCount,
-      accuracy: item.accuracy,
-      avgDurationMs: item.avgDurationMs,
-      totalDurationMs: item.totalDurationMs,
-      diagnostics: item.diagnostics || [],
-    };
+    if (isRunning.value || ![1, 3].includes(item.diagnostics.length)) return;
+    sessionId++;
+    closeDetailModal();
+    selectedDetailIndex.value = 0;
+    lastUsedConfig = null;
+    lastUsedConfigName = undefined;
+    currentChallenges.value = item.diagnostics.map((d, idx) => ({
+      id: `candy-hist-${item.id}-${idx + 1}`,
+      template: d.template ?? item.template ?? "candy",
+      circleApple: d.circleApple,
+      circlePeach: d.circlePeach,
+      circleWatermelon: d.circleWatermelon,
+      starApple: d.starApple,
+      starPeach: d.starPeach,
+      starWatermelon: d.starWatermelon,
+      expectedAnswer: d.expectedAnswer,
+      optimalCircle: d.optimalCircle,
+      optimalStar: d.optimalStar,
+      maxReasoningTokens: d.maxReasoningTokens,
+      prompt: d.prompt,
+    }));
+    steps.value = item.diagnostics.map(candyStepFromDiagnostic);
+    analysisResult.value = item;
     hasResult.value = true;
     hasStarted.value = true;
     progressPercent.value = 100;
-    completedCount.value = item.totalCount || totalCount;
-    statusTitle.value = item.modelName?.trim()
-      ? (item.passed ? `${item.modelName.trim()} 测试通过` : `${item.modelName.trim()} 测试未通过`)
-      : (item.passed ? "糖果测试通过" : "糖果测试未通过");
-    statusDesc.value = item.passed
-      ? `连续 ${item.totalCount} 题中答对 ${item.correctCount} 题（需 ≥ 2 题），模型长逻辑链推理表现正常`
-      : `连续 ${item.totalCount} 题中仅答对 ${item.correctCount} 题（需 ≥ 2 题），模型可能遭遇降智或思考链截断`;
-    statusAlert.value = null;
+    completedCount.value = totalCount.value;
+    statusTitle.value = `${item.modelName} ${candyVerdict(item.passed)}`.trim();
+    statusDesc.value = candyStatusDesc(item);
+    statusAlert.value = candyStatusAlert(steps.value);
     currentCandyHistoryItem.value = item;
     testedModel.value = item.modelName;
   }
 
   function updateProgressState(): void {
-    const progress = computeProgress(steps.value, totalCount);
+    const progress = computeProgress(steps.value, totalCount.value);
     completedCount.value = progress.completedCount;
     progressPercent.value = progress.progressPercent;
   }
 
   function updateRunningStatusDesc(): void {
-    const desc = computeRunningStatusDesc(steps.value, totalCount);
+    const desc = computeRunningStatusDesc(steps.value, totalCount.value);
     if (desc) {
       statusDesc.value = desc;
     }
   }
 
   function updateStatusAlert(): void {
-    const errors = collectCandyNetworkErrors(steps.value);
-    statusAlert.value =
-      errors.length > 0 ? { message: errors.join("\n"), type: "error" } : null;
+    statusAlert.value = candyStatusAlert(steps.value);
   }
 
   async function initCandyChallenges(): Promise<void> {
-    if (isRunning.value || hasStarted.value) return;
-    if (isTauriApp()) {
-      const rustChallenges = await fetchCandyChallenges(totalCount);
-      if (!isRunning.value && !hasStarted.value && rustChallenges.length === totalCount) {
-        currentChallenges.value = rustChallenges;
-        steps.value = createInitialCandySteps(rustChallenges);
-      }
-    }
+    if (isRunning.value || hasStarted.value || !isTauriApp() || selectedTemplate.value !== "candy") return;
+    const snapSession = sessionId;
+    const random = await fetchCandyChallenges(totalCount.value);
+    if (isRunning.value || hasStarted.value || sessionId !== snapSession || random.length !== totalCount.value) return;
+    currentChallenges.value = random.map(ch => ({ ...ch, template: "candy" }));
+    steps.value = createInitialCandySteps(currentChallenges.value);
+  }
+
+  function setTemplate(template: CandyTemplate): void {
+    if (isRunning.value || selectedTemplate.value === template) return;
+    resetTest(template, totalCount.value);
+  }
+
+  function setQuestionCount(count: 1 | 3): void {
+    if (isRunning.value || totalCount.value === count) return;
+    resetTest(selectedTemplate.value, count);
   }
 
   function refreshQuestions(): void {
-    if (isRunning.value) return;
-    const syncList = generateCandyChallengesSync(totalCount);
-    currentChallenges.value = syncList;
-    steps.value = createInitialCandySteps(syncList);
-    hasStarted.value = false;
-    hasResult.value = false;
-    progressPercent.value = 0;
-    completedCount.value = 0;
-    statusTitle.value = "糖果测试题目";
-    statusDesc.value = "已重新生成 3 道动态糖果推理题，检验模型长逻辑链推理与降智情况";
-    statusAlert.value = null;
-    analysisResult.value = null;
-
-    if (isTauriApp()) {
-      const snapSession = sessionId;
-      void fetchCandyChallenges(totalCount).then((rustList) => {
-        if (!isRunning.value && !hasStarted.value && sessionId === snapSession && rustList.length === totalCount) {
-          currentChallenges.value = rustList;
-          steps.value = createInitialCandySteps(rustList);
-        }
-      });
-    }
+    if (!isRunning.value && selectedTemplate.value === "candy") resetTest();
   }
 
   function refreshSingleQuestion(index: number): void {
-    if (isRunning.value || index < 0 || index >= totalCount) return;
-    const otherAnswers = currentChallenges.value
-      .filter((_, i) => i !== index)
-      .map((c) => c.expectedAnswer);
-
-    const applySingle = (newCh: CandyChallenge) => {
-      currentChallenges.value[index] = newCh;
-      steps.value[index] = {
-        id: index,
-        state: "pending",
-        stateText: "待测试",
-        statText: `答案: ${newCh.expectedAnswer}`,
-        prompt: newCh.prompt,
-        expectedAnswer: newCh.expectedAnswer,
-        optimalCircle: newCh.optimalCircle,
-        optimalStar: newCh.optimalStar,
-      };
-      if (steps.value.every((s) => s.state !== "error")) {
-        statusAlert.value = null;
-      }
-      if (analysisResult.value) {
-        analysisResult.value = null;
-        progressPercent.value = 0;
-        completedCount.value = 0;
-        hasResult.value = false;
-      }
-    };
-
+    if (isRunning.value || currentChallenges.value[index]?.template !== "candy") return;
+    const snapSession = ++sessionId;
+    const otherAnswers = currentChallenges.value.filter((_, i) => i !== index).map(c => c.expectedAnswer);
+    function applySingle(ch: CandyChallenge): void {
+      currentChallenges.value[index] = { ...ch, template: "candy" };
+      steps.value[index] = { ...createInitialCandySteps([ch])[0], id: index };
+    }
     applySingle(generateSingleCandyChallengeSync(index, otherAnswers));
-
+    hasResult.value = false;
+    analysisResult.value = null;
+    currentCandyHistoryItem.value = null;
+    statusTitle.value = "糖果测试题目";
+    statusDesc.value = introDesc.value;
+    updateProgressState();
+    updateStatusAlert();
     if (isTauriApp()) {
-      const snapSession = sessionId;
-      void fetchSingleCandyChallenge(index, otherAnswers).then((rustCh) => {
+      void fetchSingleCandyChallenge(index, otherAnswers).then(ch => {
         if (!isRunning.value && sessionId === snapSession && steps.value[index]?.state === "pending") {
-          applySingle(rustCh);
+          applySingle(ch);
         }
       });
     }
@@ -284,7 +248,7 @@ export const useCandyTestStore = defineStore("candyTest", () => {
     statusDesc.value = "糖果测试已中断，再次点击开始按钮重新测试";
   }
 
-  function resetTest(): void {
+  function resetTest(template = selectedTemplate.value, count = totalCount.value): void {
     sessionId += 1;
     for (const ctrl of stepAbortControllers.values()) {
       ctrl.abort();
@@ -298,14 +262,17 @@ export const useCandyTestStore = defineStore("candyTest", () => {
     progressPercent.value = 0;
     completedCount.value = 0;
     statusTitle.value = "糖果测试题目";
-    statusDesc.value = CANDY_INTRO_DESC;
+    closeDetailModal();
+    selectedDetailIndex.value = 0;
     statusAlert.value = null;
     analysisResult.value = null;
     currentCandyHistoryItem.value = null;
     lastUsedConfig = null;
     lastUsedConfigName = undefined;
-    currentChallenges.value = generateCandyChallengesSync(totalCount);
+    currentChallenges.value = createChallenges(template, count);
     steps.value = createInitialCandySteps(currentChallenges.value);
+    statusDesc.value = introDesc.value;
+    void initCandyChallenges();
   }
 
   function finalizeTestEvaluation(params: {
@@ -324,12 +291,18 @@ export const useCandyTestStore = defineStore("candyTest", () => {
       configName,
       sessionId: evalSessionId,
     } = params;
-    if (evalSessionId !== sessionId) return;
+    if (evalSessionId !== sessionId || !isRunning.value) return;
+    if (steps.value.some(s => s.state === "pending" || s.state === "cancelled")) {
+      isRunning.value = false;
+      statusTitle.value = "测试未完成";
+      statusDesc.value = "请开始测试以完成全部题目";
+      return;
+    }
 
     const evalResult = performCandyFinalEvaluation({
       steps: steps.value,
       challenges: currentChallenges.value,
-      totalCount,
+      totalCount: totalCount.value,
       baseUrl,
       apiKey,
       model,
@@ -342,12 +315,10 @@ export const useCandyTestStore = defineStore("candyTest", () => {
     statusAlert.value = evalResult.statusAlert;
     analysisResult.value = evalResult.analysisResult;
 
-    if (evalResult.historyItemPayload) {
-      addCandyHistoryItem(evalResult.historyItemPayload);
-    }
+    addCandyHistoryItem(evalResult.historyItemPayload);
 
     isRunning.value = false;
-    hasResult.value = Boolean(evalResult.analysisResult);
+    hasResult.value = true;
   }
 
   function resolveCandyOptions(config?: Partial<ClientConfig>): ResolvedCandyOptions | null {
@@ -383,11 +354,11 @@ export const useCandyTestStore = defineStore("candyTest", () => {
     const timeoutSeconds = useSettingsStore().resolveRequestTimeout(isStream);
 
     if (!baseUrl || !apiKey) {
-      alert("请填写 Base URL 和 API Key！");
+      useToast().showToast({ type: "warning", title: "请填写 Base URL 和 API Key！" });
       return null;
     }
     if (!model) {
-      alert("请填写或选择测试模型 ID！");
+      useToast().showToast({ type: "warning", title: "请填写或选择测试模型 ID！" });
       return null;
     }
 
@@ -489,20 +460,14 @@ export const useCandyTestStore = defineStore("candyTest", () => {
     progressPercent.value = 0;
     completedCount.value = 0;
     statusTitle.value = "测试进行中";
-    statusDesc.value = "已同时发起 3 题糖果逻辑推理测试请求...";
+    statusDesc.value = `已发起 ${totalCount.value} 题测试请求...`;
+    currentCandyHistoryItem.value = null;
     statusAlert.value = null;
     analysisResult.value = null;
 
     const challenges = currentChallenges.value;
-    steps.value = challenges.map((ch, i) => ({
-      id: i,
-      state: "working",
-      stateText: "请求中",
-      statText: `答案: ${ch.expectedAnswer}`,
-      prompt: ch.prompt,
-      expectedAnswer: ch.expectedAnswer,
-      optimalCircle: ch.optimalCircle,
-      optimalStar: ch.optimalStar,
+    steps.value = createInitialCandySteps(challenges).map(step => ({
+      ...step, state: "working", stateText: "请求中",
     }));
 
     const tasks = challenges.map(async (challenge, i) => {
@@ -514,7 +479,7 @@ export const useCandyTestStore = defineStore("candyTest", () => {
       if (sessionId === currentSessionId && stepTickets.get(i) === ticket) {
         updateProgressState();
         if (steps.value.some((s) => s.state === "working")) {
-          statusDesc.value = `已完成 ${completedCount.value}/${totalCount} 题，正在等待剩余响应...`;
+          statusDesc.value = `已完成 ${completedCount.value}/${totalCount.value} 题，正在等待剩余响应...`;
           updateStatusAlert();
         }
       }
@@ -537,7 +502,7 @@ export const useCandyTestStore = defineStore("candyTest", () => {
     config?: ClientConfig,
     configName?: string
   ): Promise<void> {
-    if (index < 0 || index >= totalCount) return;
+    if (index < 0 || index >= totalCount.value) return;
     if (steps.value[index]?.state === "working") return;
 
     const options = resolveCandyOptions(config);
@@ -564,19 +529,14 @@ export const useCandyTestStore = defineStore("candyTest", () => {
 
     const challenge = currentChallenges.value[index];
 
+    hasResult.value = false;
+    analysisResult.value = null;
+    currentCandyHistoryItem.value = null;
     steps.value[index] = {
+      ...createInitialCandySteps([challenge])[0],
       id: index,
       state: "working",
       stateText: "重试中",
-      statText: `答案: ${challenge.expectedAnswer}`,
-      prompt: challenge.prompt,
-      expectedAnswer: challenge.expectedAnswer,
-      optimalCircle: challenge.optimalCircle,
-      optimalStar: challenge.optimalStar,
-      modelAnswer: undefined,
-      isCorrect: undefined,
-      answer: undefined,
-      error: undefined,
     };
 
     updateProgressState();
@@ -611,6 +571,9 @@ export const useCandyTestStore = defineStore("candyTest", () => {
     progressPercent,
     completedCount,
     totalCount,
+    selectedTemplate,
+    setQuestionCount,
+    setTemplate,
     statusTitle,
     statusDesc,
     steps,

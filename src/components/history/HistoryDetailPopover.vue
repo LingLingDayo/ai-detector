@@ -10,6 +10,8 @@ import {
   formatHistoryTime,
 } from "../../utils/pelicanFormatters";
 import { formatDurationMs } from "../../utils/connectionMetrics";
+import { candyVerdict, candyStepVerdict } from "../../utils/candyEvaluation";
+import { candyUsage } from "../../utils/candyFormatters";
 import { useClipboard } from "../../composables/useClipboard";
 import { useToast } from "../../composables/useToast";
 
@@ -174,9 +176,16 @@ async function handleCopyPrompt(prompt: string): Promise<void> {
           class="item-value"
           :class="item.passed ? 'winner-highlight' : ''"
         >
-          {{ item.passed ? "测试通过" : "未通过" }} ({{ item.correctCount }}/{{ item.totalCount }})
+          {{ candyVerdict(item.passed) }} ({{ item.correctCount }}/{{ item.totalCount }})
         </span>
       </div>
+
+      <template v-if="isCandyItem(item) && item.template === 'dot_matrix'">
+        <div v-for="d in item.diagnostics" :key="d.index" class="popover-item">
+          <span class="item-label">点阵 {{ d.index + 1 }}</span>
+          <span class="item-value">{{ candyStepVerdict(d) }} · {{ candyUsage(d) }}</span>
+        </div>
+      </template>
 
       <div v-if="isCandyItem(item)" class="popover-item">
         <span class="item-label">平均耗时</span>

@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
 import candyTestSource from "./candyTest.ts?raw";
 import candyRunnerSource from "../services/candyRunner.ts?raw";
@@ -17,6 +17,9 @@ import {
 } from "../utils/candyEvaluation";
 import { useCandyTestStore } from "./candyTest";
 import { useConfigStore } from "./config";
+import { useSettingsStore } from "./settings";
+import { candySummary } from "../utils/candyFormatters";
+import * as api from "../services/api";
 import type { CandyHistoryItem, ProbeStepItem } from "../types";
 
 // Mock localStorage for node environment
@@ -239,6 +242,147 @@ describe("useCandyTestStore 状态管理、换一换与历史记录", () => {
     expect(store.isDetailModalOpen).toBe(false);
   });
 
+  afterEach(() => vi.restoreAllMocks());
+
+  const config = {
+    baseUrl: "https://api.example.com", apiKey: "sk-test-candy-00000001",
+    modelName: "gpt-6.3-astra", apiFormat: "chat_completions", reasoningEffort: "high",
+  };
+  const reply = (text: string, reasoning_tokens?: number) => ({
+    text, reasoning_tokens, raw_status: 200, duration_ms: 320,
+  });
+
+  it.each(["candy", "badge", "dot_matrix"] as const)("先选 %s 模板，单题和三题独立请求并按题数记录结果", async template => {
+    const store = useCandyTestStore();
+    store.setTemplate(template);
+    const send = vi.spyOn(api, "sendProbe");
+    for (const count of [1, 3] as const) {
+      store.setQuestionCount(count);
+      expect(store.totalCount).toBe(count);
+      expect(store.currentChallenges.every(ch => ch.template === template)).toBe(true);
+      expect(new Set(store.currentChallenges.map(ch => ch.id)).size).toBe(count);
+      const prompts = store.currentChallenges.map(ch => ch.prompt);
+      expect(new Set(prompts).size).toBe(template === "candy" ? count : 1);
+      if (template !== "candy") {
+        store.refreshSingleQuestion(0);
+        store.refreshQuestions();
+        expect(store.steps.map(step => step.prompt)).toEqual(prompts);
+      }
+      send.mockClear();
+      for (const ch of store.currentChallenges) {
+        send.mockResolvedValueOnce(reply(String(ch.expectedAnswer), 210));
+      }
+      await store.startTest(config);
+      expect(send.mock.calls.map(([options]) => options.prompt)).toEqual(prompts);
+      expect(send.mock.calls.every(([opts]) => opts.includeReasoningTokens === (template === "dot_matrix"))).toBe(true);
+      expect(store.progressPercent).toBe(100);
+      expect(store.completedCount).toBe(count);
+      expect(store.candyHistoryList[0]).toMatchObject({
+        template, passed: true, totalCount: count, correctCount: count, accuracy: 1,
+        avgDurationMs: 320, totalDurationMs: count * 320,
+      });
+      expect(store.candyHistoryList[0].apiKey).not.toEqual(config.apiKey);
+      expect(store.candyHistoryList[0].diagnostics).toHaveLength(count);
+    }
+    expect(store.candyHistoryList).toHaveLength(2);
+    store.applyHistoryItem(store.candyHistoryList[1]);
+    expect(store.selectedTemplate).toBe(template);
+    expect(store.totalCount).toBe(1);
+    expect(store.steps).toHaveLength(1);
+    store.openDetailModal(2);
+    expect(store.selectedDetailIndex).toBe(0);
+    store.setQuestionCount(3);
+    expect(store.isDetailModalOpen).toBe(false);
+    expect(store.currentCandyHistoryItem).toBeNull();
+    expect(store.analysisResult).toBeNull();
+  });
+
+  it("逐题保留点阵用量、阈值与原始回答，重试和重载不覆盖历史", async () => {
+    const store = useCandyTestStore();
+    store.setTemplate("dot_matrix");
+    const send = vi.spyOn(api, "sendProbe")
+      .mockResolvedValueOnce(reply(" 21\n", 0))
+      .mockResolvedValueOnce(reply("21", 211))
+      .mockResolvedValueOnce(reply("21"))
+      .mockResolvedValueOnce(reply("21", 210));
+    await store.startTest(config);
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(store.analysisResult).toMatchObject({ passed: null, correctCount: 1, accuracy: 0.5 });
+    expect(store.statusAlert?.type).toBe("warning");
+    const initial = store.candyHistoryList[0];
+    expect(initial.diagnostics[0]).toMatchObject({ answer: " 21\n", reasoningTokens: 0, maxReasoningTokens: 210 });
+    expect(initial.diagnostics[1].error).toContain("超过");
+    expect(initial.diagnostics[2].isCorrect).toBeNull();
+    expect(candySummary(initial, initial.modelName)).toContain("211 / 210 token");
+    await store.retrySingleQuestion(2, config);
+    expect(store.candyHistoryList).toHaveLength(2);
+    expect(store.analysisResult).toMatchObject({ passed: true, correctCount: 2 });
+    expect(store.statusAlert).toBeNull();
+    expect(send).toHaveBeenCalledTimes(4);
+
+    setActivePinia(createPinia());
+    const restored = useCandyTestStore();
+    expect(restored.candyHistoryList).toHaveLength(2);
+    restored.applyHistoryItem(restored.candyHistoryList[1]);
+    expect(restored.selectedTemplate).toBe("dot_matrix");
+    expect(restored.analysisResult?.passed).toBeNull();
+    expect(restored.steps.map(s => s.stateText)).toEqual(["通过", "用量超限", "无法判定"]);
+    expect(restored.steps.map(s => s.reasoningTokens)).toEqual([0, 211, undefined]);
+    expect(restored.statusAlert?.message).toContain("推理用量");
+  });
+
+  it.each([
+    ["21", "21", true],
+    ["最终答案：21", "22", false],
+    ["21", "22", null],
+  ] as const)("缺一题用量时用其余两题判断 %s 和 %s", async (first, second, expected) => {
+    const store = useCandyTestStore();
+    store.setTemplate("dot_matrix");
+    vi.spyOn(api, "sendProbe")
+      .mockResolvedValueOnce(reply(first, 210))
+      .mockResolvedValueOnce(reply(second, 210))
+      .mockResolvedValueOnce(reply("22"));
+    await store.startTest(config);
+    expect(store.analysisResult?.passed).toBe(expected);
+    expect(store.steps[2].isCorrect).toBeNull();
+  });
+
+  it("单题缺少用量和请求失败都能存档，关闭历史后只保留当前结果", async () => {
+    const store = useCandyTestStore();
+    store.setTemplate("dot_matrix");
+    store.setQuestionCount(1);
+    useSettingsStore().setValue("requestRetryCount", "0");
+    vi.spyOn(api, "sendProbe").mockResolvedValueOnce(reply("21"))
+      .mockRejectedValueOnce(new Error("连接失败")).mockResolvedValueOnce(reply("21", 10));
+    await store.startTest(config);
+    expect(store.analysisResult).toMatchObject({ passed: null, accuracy: null });
+    await store.startTest(config);
+    expect(store.candyHistoryList).toHaveLength(2);
+    expect(store.candyHistoryList[0].diagnostics[0]).toMatchObject({ isCorrect: null, error: "连接失败" });
+    expect(store.steps[0].stateText).toBe("请求失败");
+    useSettingsStore().setValue("historyEnabled", false);
+    await store.startTest(config);
+    expect(store.candyHistoryList).toHaveLength(2);
+    expect(store.currentCandyHistoryItem?.passed).toBe(true);
+  });
+
+  it("运行期间锁定模板和题数，取消后迟到的响应不污染新题或产生记录", async () => {
+    const store = useCandyTestStore();
+    store.setQuestionCount(1);
+    vi.spyOn(api, "sendProbe").mockResolvedValue(reply("21", 10));
+    const run = store.startTest(config);
+    store.setTemplate("badge");
+    store.setQuestionCount(3);
+    expect(store.selectedTemplate).toBe("candy");
+    expect(store.totalCount).toBe(1);
+    store.cancelTest();
+    store.setTemplate("badge");
+    await run;
+    expect(store.selectedTemplate).toBe("badge");
+    expect(store.steps[0].state).toBe("pending");
+    expect(store.candyHistoryList).toHaveLength(0);
+  });
+
   it("支持应用、删除与清空糖果测试历史记录", () => {
     const store = useCandyTestStore();
     const challenges = generateCandyChallengesSync(3);
@@ -277,8 +421,12 @@ describe("useCandyTestStore 状态管理、换一换与历史记录", () => {
     };
 
     store.candyHistoryList = [mockHistoryItem];
+    store.setTemplate("badge");
+    store.setQuestionCount(1);
     store.applyHistoryItem(mockHistoryItem);
 
+    expect(store.selectedTemplate).toBe("candy");
+    expect(store.totalCount).toBe(3);
     expect(store.hasResult).toBe(true);
     expect(store.analysisResult?.passed).toBe(true);
     expect(store.analysisResult?.correctCount).toBe(2);

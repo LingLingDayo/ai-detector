@@ -1,6 +1,6 @@
 import { sendProbe } from "./api";
-import { evaluateCandyResponse } from "../utils/candyChallenge";
-import type { CandyChallenge } from "../types";
+import { evaluateCandyChallenge } from "../utils/candyChallenge";
+import type { CandyChallenge, CandyEvaluationResult } from "../types";
 import {
   DEFAULT_REQUEST_RETRY_COUNT,
   DEFAULT_REQUEST_RETRY_DELAY_MS,
@@ -8,13 +8,9 @@ import {
 import { sleep } from "../utils/timer";
 import { isTimeoutError } from "../utils/retry";
 
-export interface SingleCandyRunResult {
-  hasResponse: boolean;
-  isCorrect: boolean;
-  extractedAnswer: number | null;
+export interface SingleCandyRunResult extends CandyEvaluationResult {
   finalResponseText: string;
   durationMs: number;
-  lastErrMsg: string;
 }
 
 export interface ExecuteSingleCandyOptions {
@@ -53,10 +49,6 @@ export async function executeSingleCandy(
     isCancelled,
   } = params;
 
-  let hasResponse = false;
-  let isCorrect = false;
-  let extractedAnswer: number | null = null;
-  let finalResponseText = "";
   let durationMs = 0;
   let lastErrMsg = "";
 
@@ -73,6 +65,7 @@ export async function executeSingleCandy(
         apiKey,
         model,
         prompt: challenge.prompt,
+        includeReasoningTokens: challenge.template === "dot_matrix",
         apiFormat: apiFormat || "chat_completions",
         reasoningEffort,
         stream,
@@ -89,18 +82,16 @@ export async function executeSingleCandy(
       durationMs = response.duration_ms || 0;
 
       if (text.length > 0) {
-        hasResponse = true;
-        finalResponseText = response.text;
-        const evalRes = await evaluateCandyResponse(response.text, challenge.expectedAnswer);
-        extractedAnswer = evalRes.extractedAnswer;
-        isCorrect = evalRes.isCorrect;
-        if (!isCorrect) {
-          lastErrMsg =
-            extractedAnswer !== null
-              ? `模型回答 ${extractedAnswer}，正确答案应为 ${challenge.expectedAnswer}`
-              : `未能从模型回答中识别出明确数字答案（正确答案为 ${challenge.expectedAnswer}）`;
-        }
-        break;
+        const result = await evaluateCandyChallenge(challenge, text, response.reasoning_tokens);
+        if (signal?.aborted || isCancelled?.()) return null;
+        return {
+          ...result,
+          finalResponseText: response.text,
+          durationMs,
+          error: result.error ?? (result.isCorrect ? undefined : result.extractedAnswer === null
+            ? "未识别到明确的最终答案"
+            : `模型回答 ${result.extractedAnswer}，正确答案应为 ${challenge.expectedAnswer}`),
+        };
       } else {
         lastErrMsg = "上游返回了空文本内容";
       }
@@ -134,11 +125,10 @@ export async function executeSingleCandy(
   }
 
   return {
-    hasResponse,
-    isCorrect,
-    extractedAnswer,
-    finalResponseText,
+    isCorrect: null,
+    extractedAnswer: null,
+    finalResponseText: "",
     durationMs,
-    lastErrMsg,
+    error: lastErrMsg,
   };
 }

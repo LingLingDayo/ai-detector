@@ -47,6 +47,13 @@ function handleCopyError(): void {
             正在生成中...
           </span>
           <span
+            v-else-if="step.template === 'dot_matrix' && step.answer"
+            class="section-hint"
+            :class="step.isCorrect === null ? 'warning-hint' : step.isCorrect ? 'success-hint' : 'error-hint'"
+          >
+            {{ step.stateText }} · 推理 {{ step.reasoningTokens ?? "未知" }} / {{ step.maxReasoningTokens }} token
+          </span>
+          <span
             v-else-if="step.isCorrect === true"
             class="section-hint success-hint"
           >
@@ -115,6 +122,9 @@ function handleCopyError(): void {
 
 
 
+    <span v-if="step.template === 'dot_matrix' && step.answer && step.error" class="matrix-reason">
+      {{ step.error }}
+    </span>
     <!-- 已有完整回答 -->
     <div v-if="step.answer" class="answer-text-box">
       <pre class="answer-pre">{{ step.answer }}</pre>
@@ -158,6 +168,11 @@ function handleCopyError(): void {
 
 <style lang="scss" scoped>
 .probe-answer-section {
+  .matrix-reason {
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -198,6 +213,11 @@ function handleCopyError(): void {
           color: var(--accent-primary);
           background: rgba(var(--accent-rgb), 0.08);
           border-color: rgba(var(--accent-rgb), 0.25);
+        }
+
+        &.warning-hint {
+          color: var(--warning-text);
+          background: var(--warning-bg);
         }
 
         &.error-hint {

@@ -1,5 +1,6 @@
-import type { CandyChallenge, CandyEvaluationResult } from "../types";
+import type { CandyChallenge, CandyCounts, CandyEvaluationResult } from "../types";
 import { getTauriInvoke, isTauriApp } from "../services/api";
+import { DOT_MATRIX_LIMIT } from "../data/candyTemplates";
 
 function randomInt(min: number, maxInclusive: number): number {
   if (min >= maxInclusive) return min;
@@ -222,7 +223,7 @@ export function extractCandyAnswer(responseText: string): number | null {
 export function generateSingleCandyChallengeSync(
   index: number = 0,
   excludeAnswers: number[] = []
-): CandyChallenge {
+): CandyChallenge & CandyCounts {
   for (let attempt = 0; attempt < 80; attempt++) {
     const circleApple = randomInt(5, 14);
     const circlePeach = randomInt(5, 14);
@@ -290,8 +291,8 @@ export function generateSingleCandyChallengeSync(
   };
 }
 
-export function generateCandyChallengesSync(count: number = 3): CandyChallenge[] {
-  const challenges: CandyChallenge[] = [];
+export function generateCandyChallengesSync(count: number = 3): (CandyChallenge & CandyCounts)[] {
+  const challenges: (CandyChallenge & CandyCounts)[] = [];
   const usedAnswers: number[] = [];
 
   for (let i = 0; i < count; i++) {
@@ -362,4 +363,52 @@ export async function evaluateCandyResponse(
     extractedAnswer,
     isCorrect: extractedAnswer === expectedAnswer,
   };
+}
+
+// 徽章允许明确标注的结论、单位和成对的格式标记，不从推导或多个候选数中猜答案。
+function extractBadgeAnswer(text: string): number | null {
+  const lines = text.trim().split(/\r?\n/);
+  function unwrap(s: string): string {
+    let result = s.trim().replace(/[。.!！]+$/, "").trim();
+    for (const mark of ["**", "```", "`", "$$", "$", "\\("]) {
+      const end = mark === "\\(" ? "\\)" : mark;
+      if (result.startsWith(mark) && result.endsWith(end)) {
+        const inner = result.slice(mark.length, -end.length);
+        if (mark !== "**" || !inner.includes(mark)) result = inner.trim();
+      }
+    }
+    return result;
+  }
+  const line = unwrap(lines.at(-1) || "");
+  const label = /^(?:\*\*)?(?:(?:最终)?(?:答案|结果)|final answer|answer|x)(?:\*\*)?\s*(?:是|为)?\s*[:：=]?\s*/i;
+  const value = unwrap(unwrap(line.replace(label, "")).replace(/(?:枚|个)(?:徽章)?$/, ""));
+  const boxed = value.match(/^\\boxed\{(-?\d+)\}$/);
+  if (!boxed && lines.length > 1 && !label.test(line)) return null;
+  const digits = boxed?.[1] ?? value;
+  return /^-?(?:0|[1-9]\d*)$/.test(digits) && Number.isSafeInteger(Number(digits)) ? Number(digits) : null;
+}
+
+export async function evaluateCandyChallenge(
+  challenge: CandyChallenge,
+  responseText: string,
+  reasoningTokens?: number
+): Promise<CandyEvaluationResult> {
+  const { template, expectedAnswer } = challenge;
+  if (template === "badge") {
+    const extractedAnswer = extractBadgeAnswer(responseText);
+    return { extractedAnswer, isCorrect: extractedAnswer === expectedAnswer };
+  }
+  if (template !== "dot_matrix") return evaluateCandyResponse(responseText, expectedAnswer);
+
+  const text = responseText.trim();
+  const extractedAnswer = /^-?\d+$/.test(text) && Number.isSafeInteger(Number(text)) ? Number(text) : null;
+  if (reasoningTokens === undefined || !Number.isSafeInteger(reasoningTokens) || reasoningTokens < 0) {
+    return { extractedAnswer, isCorrect: null, error: "推理用量缺失或无效，无法判定" };
+  }
+  const error = text !== String(expectedAnswer)
+    ? `点阵要求仅回复整数 ${expectedAnswer}`
+    : reasoningTokens > DOT_MATRIX_LIMIT
+    ? `推理用量超过 ${DOT_MATRIX_LIMIT} token`
+    : undefined;
+  return { extractedAnswer, isCorrect: !error, reasoningTokens, error };
 }

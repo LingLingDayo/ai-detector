@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { RefreshCw, Copy, Check } from "@lucide/vue";
 import { useClipboard } from "../../composables/useClipboard";
+import type { CandyTemplate } from "../../types";
 
 const props = defineProps<{
   prompt?: string;
+  questionTemplate?: CandyTemplate;
+  maxReasoningTokens?: number;
   expectedCount?: number;
   expectedAnswer?: number;
   optimalCircle?: number;
@@ -31,7 +34,13 @@ function handleCopy(): void {
         <span class="section-label">当前实际抽到的题目 (Prompt)</span>
         <span v-if="expectedAnswer !== undefined" class="section-hint answer-hint">
           正确答案：<strong>{{ expectedAnswer }}</strong>
-          <template v-if="optimalCircle && optimalStar">
+          <template v-if="questionTemplate === 'dot_matrix'">
+            （仅限整数，推理 ≤ {{ maxReasoningTokens }} token）
+          </template>
+          <template v-else-if="questionTemplate === 'badge'">
+            （波纹边 {{ optimalCircle }} 枚 + 锯齿边 {{ optimalStar }} 枚）
+          </template>
+          <template v-else-if="optimalCircle && optimalStar">
             （圆形 {{ optimalCircle }} 颗 + 五角星 {{ optimalStar }} 颗）
           </template>
         </span>
@@ -41,7 +50,7 @@ function handleCopy(): void {
       </div>
       <div class="prompt-actions">
         <button
-          v-if="prompt"
+          v-if="prompt && (!questionTemplate || questionTemplate === 'candy')"
           type="button"
           class="btn-action btn-refresh"
           :disabled="isRunning"
@@ -65,7 +74,7 @@ function handleCopy(): void {
         </button>
       </div>
     </div>
-    <div class="prompt-text-box">
+    <div class="prompt-text-box" :class="{ matrix: questionTemplate === 'dot_matrix' }">
       {{ prompt || "暂无题目内容（测试尚未开始）" }}
     </div>
   </section>
@@ -164,6 +173,11 @@ function handleCopy(): void {
   }
 
   .prompt-text-box {
+    &.matrix {
+      font-family: ui-monospace, Consolas, monospace;
+      max-height: 220px;
+    }
+
     padding: 10px 12px;
     background: var(--bg-inset-strong);
     border: 1px solid var(--border-subtle);

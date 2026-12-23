@@ -3,6 +3,7 @@ import { ref, computed } from "vue";
 import { RefreshCw } from "@lucide/vue";
 import type { ProbeStepItem, StatusAlertInfo } from "../types";
 import ProbeDetailModal from "./ProbeDetailModal.vue";
+import { candyTemplateLabel } from "../data/candyTemplates";
 
 const props = withDefaults(
   defineProps<{
@@ -88,6 +89,7 @@ function closeDetail(): void {
         <div class="title-row">
           <h2 id="progress-title">{{ title }}</h2>
           <button
+            v-if="refreshButtonTitle"
             type="button"
             class="btn-refresh-icon"
             :disabled="isRunning"
@@ -122,6 +124,7 @@ function closeDetail(): void {
           <span id="progress-percent">{{ percent }}%</span>
           <small id="progress-count-text">完成 {{ completedCount }}/{{ totalCount }} 题</small>
         </div>
+        <slot name="controls" />
       </div>
     </div>
 
@@ -138,7 +141,7 @@ function closeDetail(): void {
         v-for="(step, idx) in steps"
         :key="step.id"
         class="probe-step clickable"
-        :class="step.state"
+        :class="[step.state, { unknown: step.isCorrect === null }]"
         :id="`step-${idx}`"
         title="点击查看抽取的题目与模型回答"
         @click="openDetail(idx)"
@@ -146,7 +149,7 @@ function closeDetail(): void {
         <div class="step-badge">{{ idx + 1 }}</div>
         <div class="step-info">
           <div class="step-title-row">
-            <strong>测试 {{ idx + 1 }}</strong>
+            <strong>{{ step.template ? candyTemplateLabel(step.template) : `测试 ${idx + 1}` }}</strong>
             <RefreshCw
               v-if="step.state === 'working'"
               :size="10"
@@ -206,6 +209,11 @@ function closeDetail(): void {
   animation: fadeIn var(--transition-normal);
   padding: 10px 14px;
 
+  // 下拉菜单向上展开时需要盖住上方的配置卡片。
+  &:has(.custom-select-wrapper.is-open) {
+    z-index: 31;
+  }
+
   &:hover {
     .btn-refresh-icon {
       opacity: 1;
@@ -218,9 +226,10 @@ function closeDetail(): void {
   }
 
   .progress-header {
-    height: 36px;
+    min-height: 36px;
     display: flex;
     justify-content: space-between;
+    gap: 12px;
     align-items: center;
     margin-bottom: 6px;
 
@@ -250,7 +259,11 @@ function closeDetail(): void {
         border: none;
         color: var(--text-muted);
         cursor: pointer;
-        padding: 2px;
+        width: 17px;
+        height: 17px;
+        padding: 0;
+        line-height: 0;
+        :deep(svg) { display: block; flex-shrink: 0; }
         border-radius: var(--radius-sm);
         opacity: 0;
         pointer-events: none;
@@ -281,6 +294,7 @@ function closeDetail(): void {
     .progress-header-right {
       display: flex;
       align-items: center;
+      flex-shrink: 0;
       gap: 12px;
 
       .btn-update-fingerprint {
@@ -332,6 +346,7 @@ function closeDetail(): void {
       }
 
       .progress-numeric {
+        white-space: nowrap;
         text-align: right;
         display: flex;
         flex-direction: column;
@@ -380,7 +395,8 @@ function closeDetail(): void {
 
   .probe-steps-grid {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
     gap: 8px;
 
     .probe-step {
@@ -515,7 +531,11 @@ function closeDetail(): void {
           border: none;
           color: #f87171;
           cursor: pointer;
-          padding: 2px;
+          width: 17px;
+          height: 17px;
+          padding: 0;
+          line-height: 0;
+          :deep(svg) { display: block; flex-shrink: 0; }
           border-radius: var(--radius-sm);
           flex-shrink: 0;
           transition: all var(--transition-fast);
@@ -533,6 +553,7 @@ function closeDetail(): void {
         }
       }
 
+      &.unknown,
       &.cancelled {
         border-color: rgba(245, 158, 11, 0.4);
         background: rgba(245, 158, 11, 0.06);
@@ -543,6 +564,7 @@ function closeDetail(): void {
           color: var(--warning-text);
         }
 
+        .btn-step-retry,
         .step-state,
         .step-stat {
           color: var(--warning-text);
@@ -562,6 +584,11 @@ function closeDetail(): void {
     display: flex;
     flex-direction: column;
     gap: 4px;
+
+    &.warning {
+      background: var(--warning-bg);
+      color: var(--warning-text);
+    }
 
     &.error {
       background: var(--danger-bg);

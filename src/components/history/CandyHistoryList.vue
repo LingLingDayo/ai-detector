@@ -2,7 +2,9 @@
 import { ref } from "vue";
 import type { CandyHistoryItem } from "../../types";
 import { formatHistoryTime } from "../../utils/pelicanFormatters";
-import { formatDurationMs } from "../../utils/connectionMetrics";
+import { candyTemplateLabel } from "../../data/candyTemplates";
+import { candyVerdict } from "../../utils/candyEvaluation";
+import { candyAccuracy, candyDetail, candySummary } from "../../utils/candyFormatters";
 import { Info, Copy, X } from "@lucide/vue";
 import { useClipboard } from "../../composables/useClipboard";
 import { useToast } from "../../composables/useToast";
@@ -72,15 +74,7 @@ function handleTogglePin(id: string, e: Event): void {
 }
 
 async function handleCopyCandySummary(item: CandyHistoryItem): Promise<void> {
-  const acc = (item.accuracy * 100).toFixed(1);
-  const verdict = item.passed ? "测试通过" : "测试未通过";
-  const details = (item.diagnostics || [])
-    .map(
-      (d) =>
-        `第${d.index + 1}题: 答案 ${d.expectedAnswer} / 模型答 ${d.modelAnswer ?? "未识别"} (${d.isCorrect ? "✓" : "✗"})`
-    )
-    .join(" · ");
-  const text = `【糖果测试诊断结果】\n调用模型: ${item.modelName}\n测试结论: ${verdict} (${item.correctCount}/${item.totalCount}，准确率 ${acc}%)\n答题明细: ${details}\n平均耗时: ${formatDurationMs(item.avgDurationMs)}\n测试时间: ${formatHistoryTime(item.createdAt)}`;
+  const text = candySummary(item, item.modelName, item.createdAt);
   const copied = await copyText(text);
   showToast(
     copied
@@ -95,6 +89,7 @@ async function handleCopyCandySummary(item: CandyHistoryItem): Promise<void> {
 }
 
 function getBadgeClass(item: CandyHistoryItem): string {
+  if (item.passed === null) return "unknown";
   if (item.correctCount >= item.totalCount) return "prob-high";
   if (item.passed) return "prob-mid";
   return "prob-low";
@@ -122,12 +117,12 @@ function getBadgeClass(item: CandyHistoryItem): string {
           <span class="call-name" :title="`调用模型: ${item.modelName}`">
             {{ item.modelName }}
           </span>
-          <span class="row-arrow">→</span>
+          <span class="template-name">{{ candyTemplateLabel(item.template) }}</span>
           <span
             class="verdict-name"
-            :class="item.passed ? 'is-pass' : 'is-fail'"
+            :class="item.passed === null ? 'unknown' : item.passed ? 'is-pass' : 'is-fail'"
           >
-            {{ item.passed ? "测试通过" : "未通过" }} ({{ item.correctCount }}/{{ item.totalCount }})
+            {{ candyVerdict(item.passed) }} ({{ item.correctCount }}/{{ item.totalCount }})
           </span>
 
           <div class="step-mini-pills">
@@ -135,18 +130,21 @@ function getBadgeClass(item: CandyHistoryItem): string {
               v-for="d in item.diagnostics"
               :key="d.index"
               class="mini-pill"
-              :class="d.isCorrect ? 'pill-ok' : 'pill-err'"
-              :title="`第 ${d.index + 1} 题: 正确答案 ${d.expectedAnswer}，模型回答 ${d.modelAnswer ?? '未识别'}`"
+              :class="d.isCorrect === null ? 'unknown' : d.isCorrect ? 'pill-ok' : 'pill-err'"
+              :title="candyDetail(d)"
             >
-              #{{ d.index + 1 }}: {{ d.modelAnswer ?? "?" }}/{{ d.expectedAnswer }}
+              <template v-if="d.template === 'dot_matrix'">
+                {{ d.modelAnswer ?? "?" }} · {{ d.reasoningTokens ?? "—" }} tok
+              </template>
+              <template v-else>{{ d.modelAnswer ?? "?" }}/{{ d.expectedAnswer }}</template>
             </span>
           </div>
         </div>
 
         <!-- 右侧信息与操作 -->
         <div class="candy-row-meta" @click.stop>
-          <span class="prob-tag" :class="getBadgeClass(item)">
-            {{ (item.accuracy * 100).toFixed(0) }}%
+          <span class="prob-tag" :class="getBadgeClass(item)" title="已判定题目的达标率">
+            {{ candyAccuracy(item.accuracy, 0) }}
           </span>
           <span class="time-tag">{{ formatHistoryTime(item.createdAt) }}</span>
 
@@ -254,7 +252,13 @@ function getBadgeClass(item: CandyHistoryItem): string {
     cursor: not-allowed;
   }
 
+  .unknown {
+    color: var(--warning-text);
+    background: var(--warning-bg);
+  }
+
   .candy-row-main {
+    flex-wrap: wrap;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -276,7 +280,7 @@ function getBadgeClass(item: CandyHistoryItem): string {
       flex-shrink: 0;
     }
 
-    .row-arrow {
+    .template-name {
       color: var(--text-muted);
       font-size: 12px;
       user-select: none;
@@ -302,7 +306,7 @@ function getBadgeClass(item: CandyHistoryItem): string {
       display: flex;
       align-items: center;
       gap: 4px;
-      overflow: hidden;
+      flex-wrap: wrap;
 
       .mini-pill {
         font-size: 10px;

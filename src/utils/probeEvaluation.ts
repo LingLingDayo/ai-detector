@@ -119,8 +119,8 @@ export function computeRunningStatusDesc(
     .filter((n): n is number => n !== null);
 
   if (workingIndices.length === 0) return null;
-  if (workingIndices.length === totalCount) {
-    return "已同时发起 3 题并发测试请求...";
+  if (totalCount > 1 && workingIndices.length === totalCount) {
+    return `已同时发起 ${totalCount} 题并发测试请求...`;
   }
   if (workingIndices.length === 1) {
     return `正在测试第 ${workingIndices[0]} 题，请稍候...`;
