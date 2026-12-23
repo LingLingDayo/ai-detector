@@ -29,6 +29,9 @@ fn extract_usage(value: &Value) -> ChatUsage {
     ChatUsage {
         input_tokens: object_value_as_u64(usage, &["input_tokens", "prompt_tokens"]),
         output_tokens: object_value_as_u64(usage, &["output_tokens", "completion_tokens"]),
+        reasoning_tokens: usage
+            .pointer("/output_tokens_details/reasoning_tokens")
+            .and_then(Value::as_u64),
         cached_tokens: details.and_then(|details| {
             object_value_as_u64(details, &["cached_tokens", "cache_read_tokens"])
         }),
@@ -392,6 +395,24 @@ mod tests {
         assert_eq!(responses["input"][0]["content"][1]["type"], "input_image");
         assert!(responses.get("stream").is_none());
         assert_eq!(responses["reasoning"]["effort"], "high");
+    }
+
+    #[test]
+    fn probe_reads_responses_reasoning_usage() {
+        let sse = concat!(
+            "data: {\"type\":\"response.output_text.delta\",\"delta\":\"21\"}\n\n",
+            "data: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"output_tokens_details\":{\"reasoning_tokens\":211}}}}\n\n"
+        );
+        let state = parse_sse_str(sse, &OpenAiResponsesProtocol, ParseMode::StrictProbe).unwrap();
+        assert_eq!(state.usage.reasoning_tokens, Some(211));
+        let value = json!({
+            "output_text": "21",
+            "usage": {"output_tokens_details": {"reasoning_tokens": 0}}
+        });
+        let state = OpenAiResponsesProtocol
+            .parse_non_streaming(&value, ParseMode::StrictProbe)
+            .unwrap();
+        assert_eq!(state.usage.reasoning_tokens, Some(0));
     }
 
     #[test]

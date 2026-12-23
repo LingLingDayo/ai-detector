@@ -35,6 +35,9 @@ fn extract_usage(value: &Value) -> ChatUsage {
     ChatUsage {
         input_tokens: object_value_as_u64(usage, &["prompt_tokens", "input_tokens"]),
         output_tokens: object_value_as_u64(usage, &["completion_tokens", "output_tokens"]),
+        reasoning_tokens: usage
+            .pointer("/completion_tokens_details/reasoning_tokens")
+            .and_then(Value::as_u64),
         cached_tokens: details
             .and_then(|details| object_value_as_u64(details, &["cached_tokens", "cache_read_tokens"]))
             .or_else(|| object_value_as_u64(usage, &["cached_tokens", "prompt_cache_hit_tokens"])),
@@ -431,14 +434,33 @@ mod tests {
     }
 
     #[test]
+    fn probe_reads_reasoning_usage_after_stop_and_rejects_invalid_counts() {
+        let sse = concat!(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"21\"},\"finish_reason\":\"stop\"}]}\n\n",
+            "data: {\"choices\":[],\"usage\":{\"completion_tokens_details\":{\"reasoning_tokens\":210}}}\n\n",
+            "data: [DONE]\n\n"
+        );
+        let state = parse_sse_str(sse, &OpenAiChatProtocol, ParseMode::StrictProbe).unwrap();
+        assert_eq!(state.text, "21");
+        assert_eq!(state.usage.reasoning_tokens, Some(210));
+
+        for count in [json!(null), json!(-1), json!(2.5), json!("12")] {
+            let value = json!({"usage":{"completion_tokens_details":{"reasoning_tokens":count}}});
+            assert_eq!(extract_usage(&value).reasoning_tokens, None);
+        }
+    }
+
+    #[test]
     fn test_parse_non_streaming_chat_completions() {
         let json = serde_json::json!({
+            "usage": {"completion_tokens_details": {"reasoning_tokens": 0}},
             "choices": [{ "message": { "role": "assistant", "content": "42" } }]
         });
         let state = OpenAiChatProtocol
             .parse_non_streaming(&json, ParseMode::StrictProbe)
             .unwrap();
         assert_eq!(state.text, "42");
+        assert_eq!(state.usage.reasoning_tokens, Some(0));
     }
 
     #[test]

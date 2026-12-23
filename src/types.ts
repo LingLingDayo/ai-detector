@@ -56,6 +56,7 @@ export interface ProbeStreamProgressMeta {
 }
 
 export interface SendProbeOptions {
+  includeReasoningTokens?: boolean;
   baseUrl: string;
   apiKey: string;
   model: string;
@@ -72,6 +73,7 @@ export interface SendProbeOptions {
 }
 
 export interface ProbeResponse {
+  reasoning_tokens?: number;
   text: string;
   raw_status: number;
   duration_ms: number;

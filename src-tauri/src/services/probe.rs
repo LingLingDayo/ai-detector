@@ -18,6 +18,8 @@ pub struct ProbeRequest {
     pub api_format: String,
     pub reasoning_effort: Option<String>,
     pub stream: Option<bool>,
+    #[serde(default)]
+    pub include_reasoning_tokens: bool,
     pub timeout_seconds: Option<u64>,
     /// 用于让前端区分并发或已取消请求残留的流式事件；旧调用方可不传
     #[serde(default)]
@@ -38,6 +40,8 @@ pub struct ProbeResponse {
     pub duration_ms: u64,
     #[serde(default)]
     pub thinking_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_tokens: Option<u64>,
 }
 
 pub trait ProbeStreamSink: Send {
@@ -122,7 +126,7 @@ impl ProbeService {
             user_agent: req.user_agent,
             max_output_tokens: 65536,
             adaptive_max_tokens: 65536,
-            include_usage_in_stream: false,
+            include_usage_in_stream: req.include_reasoning_tokens,
             responses_text_style: ResponsesTextStyle::StructuredParts,
         };
 
@@ -145,6 +149,7 @@ impl ProbeService {
             raw_status: output.raw_status,
             duration_ms: output.duration_ms,
             thinking_ms: output.thinking_ms,
+            reasoning_tokens: output.usage.reasoning_tokens,
         })
     }
 

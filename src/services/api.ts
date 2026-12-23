@@ -336,8 +336,17 @@ function hasStreamingReasoning(body: string, apiFormat: string): boolean {
   return false;
 }
 
-function parseStreamingText(body: string, apiFormat: string): string {
+function readReasoningTokens(value: any, apiFormat: string): number | undefined {
+  if (apiFormat === "anthropic") return undefined;
+  const count = apiFormat === "responses" || apiFormat === "openai_responses"
+    ? (value.usage ?? value.response?.usage)?.output_tokens_details?.reasoning_tokens
+    : value.usage?.completion_tokens_details?.reasoning_tokens;
+  return Number.isSafeInteger(count) && count >= 0 ? count : undefined;
+}
+
+function parseStreamingText(body: string, apiFormat: string): Pick<ProbeResponse, "text" | "reasoning_tokens"> {
   let content = "";
+  let reasoningTokens: number | undefined;
   let finishReason = "";
   let sawSse = false;
 
@@ -351,6 +360,7 @@ function parseStreamingText(body: string, apiFormat: string): string {
       sawSse = true;
       try {
         const val = JSON.parse(dataStr);
+        reasoningTokens = readReasoningTokens(val, apiFormat) ?? reasoningTokens;
         if (val.error?.message) {
           throw new Error(val.error.message);
         }
@@ -368,6 +378,11 @@ function parseStreamingText(body: string, apiFormat: string): string {
         } else if (apiFormat === "responses" || apiFormat === "openai_responses") {
           if (val.type === "response.output_text.delta" && typeof val.delta === "string") {
             content += val.delta;
+          } else if (val.type === "response.output_text.done" && !content && typeof val.text === "string") {
+            content = val.text;
+          } else if (val.type?.startsWith("response.")) {
+            // 推理摘要和已累加过的完整文本均不属于新增答案。
+            continue;
           } else if (typeof val.delta === "string") {
             content += val.delta;
           } else if (typeof val.output_text === "string") {
@@ -408,11 +423,11 @@ function parseStreamingText(body: string, apiFormat: string): string {
   if (!sawSse || !content) {
     try {
       const json = JSON.parse(body);
-      return parseNonStreamingJson(json, apiFormat);
+      return { text: parseNonStreamingJson(json, apiFormat), reasoning_tokens: readReasoningTokens(json, apiFormat) };
     } catch {}
   }
 
-  return content;
+  return { text: content, reasoning_tokens: reasoningTokens };
 }
 
 export function resolveApiEndpoint(baseUrl: string, apiFormat: string): string {
@@ -464,6 +479,7 @@ function createProbeRequestId(): string {
 }
 
 export async function sendProbe({
+  includeReasoningTokens = false,
   baseUrl,
   apiKey,
   model,
@@ -528,6 +544,7 @@ export async function sendProbe({
         prompt,
         api_format: apiFormat,
         reasoning_effort: reasoningEffort,
+        include_reasoning_tokens: includeReasoningTokens,
         stream: isStream,
         timeout_seconds: actualTimeout,
         request_id: requestId,
@@ -580,6 +597,7 @@ export async function sendProbe({
     output_config?: { effort: string };
     thinking?: { type: string; budget_tokens?: number };
     stream?: boolean;
+    stream_options?: { include_usage: boolean };
   }
 
   let bodyObj: RequestBody;
@@ -643,6 +661,7 @@ export async function sendProbe({
       model,
       messages: [{ role: "user", content: prompt }],
       stream: isStream ? true : undefined,
+      stream_options: isStream && includeReasoningTokens ? { include_usage: true } : undefined,
       ...(isOSeries || isThinkingSwitch
         ? { max_completion_tokens: 65536 }
         : { max_tokens: 65536 }),
@@ -692,6 +711,7 @@ export async function sendProbe({
     }
 
     let text = "";
+    let reasoningTokens: number | undefined;
     let thinkingMs: number | null = null;
     if (isStream && res.body) {
       const reader = res.body.getReader();
@@ -716,7 +736,7 @@ export async function sendProbe({
       const evaluateBuffer = (now: number): { preview: string; hasReasoning: boolean; justGotText: boolean } => {
         let preview = "";
         try {
-          preview = parseStreamingText(streamBuffer, apiFormat);
+          preview = parseStreamingText(streamBuffer, apiFormat).text;
         } catch {
           // 中间态响应可能尚未完整，忽略预览解析异常
         }
@@ -781,16 +801,17 @@ export async function sendProbe({
       }
       thinkingMs = resolvedThinkingMs ?? null;
       emitStreamProgress(preview, true);
-      text = parseStreamingText(streamBuffer, apiFormat);
+      ({ text, reasoning_tokens: reasoningTokens } = parseStreamingText(streamBuffer, apiFormat));
     } else {
       firstResponseReceived = true;
       clearTimeout(timeoutTimer);
       const json = await res.json();
       text = parseNonStreamingJson(json, apiFormat);
+      reasoningTokens = readReasoningTokens(json, apiFormat);
     }
 
     const durationMs = Date.now() - startTime;
-    return { text, raw_status: res.status, duration_ms: durationMs, thinking_ms: thinkingMs };
+    return { text, raw_status: res.status, duration_ms: durationMs, thinking_ms: thinkingMs, reasoning_tokens: reasoningTokens };
   } catch (err: unknown) {
     if (controller.signal.aborted && !signal?.aborted) {
       if (controller.signal.reason instanceof Error) {

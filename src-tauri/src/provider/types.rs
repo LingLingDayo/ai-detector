@@ -33,6 +33,8 @@ pub struct ChatUsage {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub output_tokens: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub reasoning_tokens: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub cached_tokens: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cache_write_tokens: Option<u64>,
@@ -42,6 +44,7 @@ impl ChatUsage {
     pub fn has_any(&self) -> bool {
         self.input_tokens.is_some()
             || self.output_tokens.is_some()
+            || self.reasoning_tokens.is_some()
             || self.cached_tokens.is_some()
             || self.cache_write_tokens.is_some()
     }
@@ -52,6 +55,9 @@ impl ChatUsage {
         }
         if other.output_tokens.is_some() {
             self.output_tokens = other.output_tokens;
+        }
+        if other.reasoning_tokens.is_some() {
+            self.reasoning_tokens = other.reasoning_tokens;
         }
         if other.cached_tokens.is_some() {
             self.cached_tokens = other.cached_tokens;

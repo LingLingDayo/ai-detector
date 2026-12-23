@@ -60,6 +60,7 @@ fn extract_usage(value: &Value) -> ChatUsage {
             None
         },
         output_tokens: object_value_as_u64(usage, &["output_tokens"]),
+        reasoning_tokens: None,
         cached_tokens: cache_read,
         cache_write_tokens: cache_write,
     }

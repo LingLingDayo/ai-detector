@@ -36,6 +36,62 @@ describe("api 服务模块取消与中断测试套件", () => {
     vi.unstubAllGlobals();
   });
 
+  const probe = {
+    baseUrl: "https://api.test.com", apiKey: "sk-test", model: "test",
+    prompt: "test", apiFormat: "chat_completions", includeReasoningTokens: true,
+  };
+
+  it("桌面探测按需请求推理用量", async () => {
+    vi.stubGlobal("window", { isTauri: true });
+    await initTauri();
+    mockInvoke.mockResolvedValue({ text: "21", reasoning_tokens: 210 });
+    expect((await sendProbe(probe)).reasoning_tokens).toBe(210);
+    expect(mockInvoke).toHaveBeenCalledWith("send_probe_request", {
+      req: expect.objectContaining({ include_reasoning_tokens: true }),
+    });
+  });
+
+  it("Chat 流式仅按需请求用量并读取 stop 后的独立用量帧", async () => {
+    const sse = [
+      'data: {"choices":[{"delta":{"content":"21"},"finish_reason":"stop"}]}',
+      'data: {"choices":[],"usage":{"completion_tokens_details":{"reasoning_tokens":0}}}',
+      "data: [DONE]",
+    ].join("\n\n");
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => new Response(sse));
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await sendProbe(probe)).toMatchObject({ text: "21", reasoning_tokens: 0 });
+    await sendProbe({ ...probe, includeReasoningTokens: false });
+    const bodies = fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init.body)));
+    expect(bodies[0].stream_options).toEqual({ include_usage: true });
+    expect(bodies[1].stream_options).toBeUndefined();
+  });
+
+  it("Responses 从 completed 读取推理用量，跳过推理摘要与重复文本", async () => {
+    const sse = [
+      'data: {"type":"response.reasoning_summary_text.delta","delta":"thinking"}',
+      'data: {"type":"response.output_text.delta","delta":"21"}',
+      'data: {"type":"response.output_text.done","text":"21"}',
+      'data: {"type":"response.completed","response":{"usage":{"output_tokens_details":{"reasoning_tokens":211}}}}',
+    ].join("\n\n");
+    vi.stubGlobal("fetch", async () => new Response(sse));
+    expect(await sendProbe({ ...probe, apiFormat: "responses" }))
+      .toMatchObject({ text: "21", reasoning_tokens: 211 });
+  });
+
+  it.each([0, 210, -1, 0.5, "21", null, undefined])("同步与流式回退 JSON 校验用量 %s", async (count) => {
+    const details = { reasoning_tokens: count };
+    const expected = count === 0 || count === 210 ? count : undefined;
+    vi.stubGlobal("fetch", async () => Response.json({
+      choices: [{ message: { content: "21" } }],
+      usage: { completion_tokens: 20, completion_tokens_details: details },
+    }));
+    expect((await sendProbe({ ...probe, stream: false })).reasoning_tokens).toBe(expected);
+    vi.stubGlobal("fetch", async () => Response.json({
+      output_text: "21", usage: { output_tokens_details: details },
+    }));
+    expect((await sendProbe({ ...probe, apiFormat: "responses" })).reasoning_tokens).toBe(expected);
+  });
+
   it("当 signal 已处于 aborted 状态时，sendProbe 立即抛出 AbortError", async () => {
     const controller = new AbortController();
     controller.abort();
