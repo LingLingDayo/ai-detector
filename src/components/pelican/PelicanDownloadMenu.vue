@@ -43,16 +43,19 @@ function updateMenuPosition(): void {
   const menu = menuRef.value.getBoundingClientRect();
   const margin = 8;
   const gap = 4;
-  const width = Math.min(menu.width || 120, window.innerWidth - margin * 2);
+  // position: fixed 相对布局视口（不含滚动条）计算，优先取 clientWidth/clientHeight 避免滚动条导致的边界偏移
+  const viewportWidth = document.documentElement?.clientWidth || window.innerWidth;
+  const viewportHeight = document.documentElement?.clientHeight || window.innerHeight;
+  const width = Math.min(menu.width || 120, viewportWidth - margin * 2);
   const height = menu.height || 72;
-  const spaceBelow = Math.max(0, window.innerHeight - anchor.bottom - gap - margin);
+  const spaceBelow = Math.max(0, viewportHeight - anchor.bottom - gap - margin);
   const spaceAbove = Math.max(0, anchor.top - gap - margin);
   const openAbove = height > spaceBelow && spaceAbove > spaceBelow;
   const maxHeight = openAbove ? spaceAbove : spaceBelow;
   const top = openAbove ? anchor.top - gap - Math.min(height, maxHeight) : anchor.bottom + gap;
 
   menuStyle.value = {
-    left: `${Math.max(margin, Math.min(anchor.right - width, window.innerWidth - width - margin))}px`,
+    left: `${Math.max(margin, Math.min(anchor.right - width, viewportWidth - width - margin))}px`,
     top: `${Math.max(margin, top)}px`,
     maxHeight: `${maxHeight}px`,
   };

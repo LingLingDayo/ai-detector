@@ -311,4 +311,27 @@ describe("CustomSelect descriptionMode", () => {
 
     app.unmount();
   });
+
+  it("出现横向滚动条时按 clientHeight 判断下拉上下展开方向", async () => {
+    vi.stubGlobal("document", {
+      documentElement: { clientWidth: 960, clientHeight: 550 },
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    const root = new TestElement("div");
+    const app = createTestRenderer(bodyEl).createApp({
+      render: () => Vue.h(CustomSelect, { modelValue: "badge", options }),
+    });
+    app.mount(root);
+
+    const wrapper = findAll(root, (n) => hasClass(n, "custom-select-wrapper"))[0];
+    // window.innerHeight(720) - 328 = 392 >= 230（向下），但 clientHeight(550) - 328 = 222 < 230（应向上）
+    wrapper.rect = { left: 700, right: 794, top: 300, bottom: 328, width: 94, height: 28 };
+    const trigger = findAll(root, (n) => hasClass(n, "custom-select-trigger"))[0];
+    (trigger.props.onClick as () => void)();
+    await Vue.nextTick();
+
+    expect(hasClass(wrapper, "placement-top")).toBe(true);
+    app.unmount();
+  });
 });

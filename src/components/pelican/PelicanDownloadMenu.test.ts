@@ -315,6 +315,22 @@ describe("鹈鹕下载格式菜单", () => {
     expect(parseFloat(style.left)).toBeGreaterThanOrEqual(8);
   });
 
+  it("出现滚动条时按 clientWidth 与 clientHeight 夹紧边界并判断展开方向", async () => {
+    Object.assign(documentStub, {
+      documentElement: { clientWidth: 788, clientHeight: 588 },
+    });
+    const { trigger } = mountMenu();
+    // 若误用 innerHeight(600) 则 spaceBelow=88 > 72 会向下展开；用 clientHeight(588) 时 spaceBelow=76 > 72，调整为 bottom=508 使 spaceBelow=68 < 72
+    trigger.rect = { left: 720, top: 486, right: 790, bottom: 508, width: 70, height: 22 };
+    await click(trigger);
+    const style = getMenu()!.props.style as Record<string, string>;
+
+    // 横向夹紧：788 - 120 - 8 = 660px（不含 12px 纵向滚动条）
+    expect(style.left).toBe("660px");
+    // 纵向方向：588 - 508 - 4 - 8 = 68 < 72，应向上展开
+    expect(parseFloat(style.top)).toBeLessThan(trigger.rect.top);
+  });
+
   it("导出繁忙时保留下载文案并切换为加载图标，同时关闭已有菜单", async () => {
     const { trigger, props } = mountMenu({ disabled: true });
     await click(trigger);

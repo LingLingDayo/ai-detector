@@ -149,7 +149,8 @@ function handleOptionMouseLeave(index: number): void {
 function calculatePlacement(): void {
   if (!selectWrapperRef.value) return;
   const rect = selectWrapperRef.value.getBoundingClientRect();
-  const spaceBelow = window.innerHeight - rect.bottom;
+  const viewportHeight = document.documentElement?.clientHeight || window.innerHeight;
+  const spaceBelow = viewportHeight - rect.bottom;
   const spaceAbove = rect.top;
 
   // 如果下方空间不足 230px 且上方空间更大，则向上弹出

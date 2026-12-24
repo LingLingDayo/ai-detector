@@ -44,16 +44,19 @@ function updatePosition(): void {
   const rect = trigger.getBoundingClientRect();
   const tooltipWidth = 270;
   const tooltipHeight = tooltipRef.value?.offsetHeight || 128;
-  const showBelow = window.innerHeight - rect.bottom > tooltipHeight + 16;
+  // position: fixed 相对布局视口（不含滚动条）计算，优先取 clientWidth/clientHeight 避免滚动条导致偏移
+  const viewportWidth = document.documentElement?.clientWidth || window.innerWidth;
+  const viewportHeight = document.documentElement?.clientHeight || window.innerHeight;
+  const showBelow = viewportHeight - rect.bottom > tooltipHeight + 16;
   const left = Math.max(
     8,
-    Math.min(rect.left, window.innerWidth - tooltipWidth - 8)
+    Math.min(rect.left, viewportWidth - tooltipWidth - 8)
   );
   tooltipStyle.value = {
     left: `${left}px`,
     ...(showBelow
       ? { top: `${rect.bottom + 7}px`, bottom: "auto" }
-      : { bottom: `${window.innerHeight - rect.top + 7}px`, top: "auto" }),
+      : { bottom: `${viewportHeight - rect.top + 7}px`, top: "auto" }),
   };
 }
 

@@ -89,7 +89,8 @@ watch(displayedModels, (models) => {
 function calculatePlacement(): void {
   if (!comboboxRef.value) return;
   const rect = comboboxRef.value.getBoundingClientRect();
-  const spaceBelow = window.innerHeight - rect.bottom;
+  const viewportHeight = document.documentElement?.clientHeight || window.innerHeight;
+  const spaceBelow = viewportHeight - rect.bottom;
   const spaceAbove = rect.top;
 
   if (spaceBelow < 230 && spaceAbove > spaceBelow) {
