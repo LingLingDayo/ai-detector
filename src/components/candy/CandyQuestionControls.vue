@@ -23,6 +23,7 @@ const countOptions = [
       :model-value="candy.selectedTemplate"
       :options="templateOptions"
       :disabled="candy.isRunning"
+      description-mode="tooltip"
       @change="candy.setTemplate($event as CandyTemplate)"
     />
     <SegmentedControl
@@ -53,12 +54,8 @@ const countOptions = [
       font-size: 12px;
     }
 
-    :deep(.option-desc) {
-      display: none;
-    }
-
-    :deep(.custom-select-dropdown) {
-      width: 198px;
+    :deep(.custom-select-option) {
+      font-size: 12px;
     }
   }
 

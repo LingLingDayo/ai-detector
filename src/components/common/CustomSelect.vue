@@ -18,12 +18,14 @@ const props = withDefaults(
     disabled?: boolean;
     id?: string;
     name?: string;
+    descriptionMode?: "inline" | "tooltip";
   }>(),
   {
     placeholder: "请选择...",
     disabled: false,
     id: undefined,
     name: undefined,
+    descriptionMode: "inline",
   }
 );
 
@@ -34,13 +36,107 @@ const emit = defineEmits<{
 
 const selectWrapperRef = ref<HTMLDivElement | null>(null);
 const dropdownListRef = ref<HTMLUListElement | null>(null);
+const tooltipRef = ref<HTMLDivElement | null>(null);
 const isOpen = ref(false);
 const placement = ref<"bottom" | "top">("bottom");
 const highlightedIndex = ref(-1);
+const tooltipIndex = ref(-1);
+const tooltipSide = ref<"left" | "right">("left");
+const tooltipStyle = ref<Record<string, string>>({});
+
+const TOOLTIP_GAP = 8;
+const TOOLTIP_MARGIN = 8;
+const TOOLTIP_MAX_WIDTH = 280;
+let tooltipAnchorEl: HTMLElement | null = null;
+let hasTooltipListeners = false;
 
 const selectedOption = computed(() => {
   return props.options.find((opt) => opt.value === props.modelValue);
 });
+
+const triggerTitle = computed(() => {
+  if (!selectedOption.value) return props.placeholder;
+  if (!selectedOption.value.description) return selectedOption.value.label;
+  return props.descriptionMode === "tooltip"
+    ? `${selectedOption.value.label}：${selectedOption.value.description}`
+    : `${selectedOption.value.label} - ${selectedOption.value.description}`;
+});
+
+const activeTooltipOption = computed(() => {
+  if (props.descriptionMode !== "tooltip" || !isOpen.value || tooltipIndex.value < 0) {
+    return null;
+  }
+  const option = props.options[tooltipIndex.value];
+  return option?.description ? option : null;
+});
+
+function updateTooltipPosition(): void {
+  if (!tooltipAnchorEl || !isOpen.value || !activeTooltipOption.value) return;
+  const rect = tooltipAnchorEl.getBoundingClientRect();
+  const spaceLeft = rect.left - TOOLTIP_MARGIN - TOOLTIP_GAP;
+  const spaceRight = window.innerWidth - rect.right - TOOLTIP_MARGIN - TOOLTIP_GAP;
+  const placeLeft = spaceLeft >= spaceRight;
+  const availableWidth = Math.max(120, Math.min(TOOLTIP_MAX_WIDTH, placeLeft ? spaceLeft : spaceRight));
+  const tooltipHeight = tooltipRef.value?.offsetHeight || 30;
+  const top = Math.max(
+    TOOLTIP_MARGIN,
+    Math.min(rect.top + (rect.height - tooltipHeight) / 2, window.innerHeight - tooltipHeight - TOOLTIP_MARGIN)
+  );
+
+  tooltipSide.value = placeLeft ? "left" : "right";
+  tooltipStyle.value = {
+    top: `${top}px`,
+    maxWidth: `${availableWidth}px`,
+    ...(placeLeft
+      ? { right: `${window.innerWidth - rect.left + TOOLTIP_GAP}px`, left: "auto" }
+      : { left: `${rect.right + TOOLTIP_GAP}px`, right: "auto" }),
+  };
+}
+
+function addTooltipListeners(): void {
+  if (hasTooltipListeners) return;
+  hasTooltipListeners = true;
+  window.addEventListener("scroll", updateTooltipPosition, true);
+  window.addEventListener("resize", updateTooltipPosition);
+}
+
+function removeTooltipListeners(): void {
+  if (!hasTooltipListeners) return;
+  hasTooltipListeners = false;
+  window.removeEventListener("scroll", updateTooltipPosition, true);
+  window.removeEventListener("resize", updateTooltipPosition);
+}
+
+function showOptionTooltip(index: number, el: HTMLElement | null): void {
+  if (props.descriptionMode !== "tooltip" || !isOpen.value) return;
+  const option = props.options[index];
+  if (!option?.description || !el) {
+    hideOptionTooltip();
+    return;
+  }
+  tooltipAnchorEl = el;
+  tooltipIndex.value = index;
+  addTooltipListeners();
+  updateTooltipPosition();
+  nextTick(updateTooltipPosition);
+}
+
+function hideOptionTooltip(): void {
+  tooltipIndex.value = -1;
+  tooltipAnchorEl = null;
+  removeTooltipListeners();
+}
+
+function handleOptionMouseEnter(index: number, event: MouseEvent): void {
+  highlightedIndex.value = index;
+  showOptionTooltip(index, event.currentTarget as HTMLElement | null);
+}
+
+function handleOptionMouseLeave(index: number): void {
+  if (tooltipIndex.value === index) {
+    hideOptionTooltip();
+  }
+}
 
 function calculatePlacement(): void {
   if (!selectWrapperRef.value) return;
@@ -79,6 +175,7 @@ function openDropdown(): void {
 function closeDropdown(): void {
   isOpen.value = false;
   highlightedIndex.value = -1;
+  hideOptionTooltip();
 }
 
 function selectOption(option: SelectOption): void {
@@ -114,12 +211,20 @@ function handleKeydown(e: KeyboardEvent): void {
     if (highlightedIndex.value < props.options.length - 1) {
       highlightedIndex.value++;
       scrollToHighlighted();
+      if (props.descriptionMode === "tooltip") {
+        const items = dropdownListRef.value?.querySelectorAll<HTMLElement>(".custom-select-option");
+        showOptionTooltip(highlightedIndex.value, items?.[highlightedIndex.value] ?? null);
+      }
     }
   } else if (e.key === "ArrowUp") {
     e.preventDefault();
     if (highlightedIndex.value > 0) {
       highlightedIndex.value--;
       scrollToHighlighted();
+      if (props.descriptionMode === "tooltip") {
+        const items = dropdownListRef.value?.querySelectorAll<HTMLElement>(".custom-select-option");
+        showOptionTooltip(highlightedIndex.value, items?.[highlightedIndex.value] ?? null);
+      }
     }
   } else if (e.key === "Enter" || e.key === " ") {
     e.preventDefault();
@@ -143,6 +248,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   document.removeEventListener("click", handleDocumentClick);
+  hideOptionTooltip();
 });
 </script>
 
@@ -167,13 +273,16 @@ onUnmounted(() => {
     <div
       class="custom-select-trigger"
       :class="{ 'has-value': !!selectedOption }"
-      :title="selectedOption ? `${selectedOption.label}${selectedOption.description ? ' - ' + selectedOption.description : ''}` : placeholder"
+      :title="triggerTitle"
       @click="toggleDropdown"
     >
       <div class="trigger-content">
         <template v-if="selectedOption">
           <span class="option-label">{{ selectedOption.label }}</span>
-          <span v-if="selectedOption.description" class="option-desc">
+          <span
+            v-if="descriptionMode === 'inline' && selectedOption.description"
+            class="option-desc"
+          >
             - {{ selectedOption.description }}
           </span>
           <span v-if="selectedOption.badge" class="option-badge">
@@ -212,11 +321,15 @@ onUnmounted(() => {
             role="option"
             :aria-selected="option.value === modelValue"
             @click.stop="selectOption(option)"
-            @mouseenter="highlightedIndex = index"
+            @mouseenter="handleOptionMouseEnter(index, $event)"
+            @mouseleave="handleOptionMouseLeave(index)"
           >
             <div class="option-main-group">
               <span class="option-text-label">{{ option.label }}</span>
-              <span v-if="option.description" class="option-text-desc">
+              <span
+                v-if="descriptionMode === 'inline' && option.description"
+                class="option-text-desc"
+              >
                 - {{ option.description }}
               </span>
               <span v-if="option.badge" class="option-badge-tag">
@@ -235,6 +348,21 @@ onUnmounted(() => {
         </ul>
       </div>
     </Transition>
+
+    <Teleport to="body">
+      <Transition name="option-tooltip-fade">
+        <div
+          v-if="activeTooltipOption"
+          ref="tooltipRef"
+          class="custom-select-option-tooltip"
+          :class="`is-${tooltipSide}`"
+          :style="tooltipStyle"
+          role="tooltip"
+        >
+          {{ activeTooltipOption.description }}
+        </div>
+      </Transition>
+    </Teleport>
   </div>
 </template>
 
@@ -454,5 +582,44 @@ onUnmounted(() => {
 .dropdown-fade-leave-to {
   opacity: 0;
   transform: translateY(-4px) scale(0.98);
+}
+</style>
+
+<style lang="scss">
+.custom-select-option-tooltip {
+  position: fixed;
+  z-index: 10020;
+  width: max-content;
+  padding: 6px 10px;
+  background: var(--bg-popover);
+  border: 1px solid rgba(var(--accent-rgb), 0.32);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-popover);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: var(--text-body);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: normal;
+  word-break: break-word;
+  pointer-events: none;
+}
+
+.option-tooltip-fade-enter-active,
+.option-tooltip-fade-leave-active {
+  transition: opacity 0.13s ease, transform 0.13s ease;
+}
+
+.option-tooltip-fade-enter-from,
+.option-tooltip-fade-leave-to {
+  opacity: 0;
+
+  &.is-left {
+    transform: translateX(4px);
+  }
+
+  &.is-right {
+    transform: translateX(-4px);
+  }
 }
 </style>

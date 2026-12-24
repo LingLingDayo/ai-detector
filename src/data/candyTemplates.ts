@@ -38,9 +38,9 @@ export const DOT_MATRIX_CHALLENGE: CandyChallenge = {
 };
 
 export const CANDY_TEMPLATES = {
-  candy: { label: "糖果", description: "随机组合推理" },
-  badge: { label: "徽章", description: "固定组合推理", challenge: BADGE_CHALLENGE },
-  dot_matrix: { label: "点阵", description: "GPT-6.3-Astra", challenge: DOT_MATRIX_CHALLENGE },
+  candy: { label: "糖果", description: "糖果题原版" },
+  badge: { label: "徽章", description: "糖果题变体，可绕过通过关键词匹配的作弊", challenge: BADGE_CHALLENGE },
+  dot_matrix: { label: "点阵", description: "这是一种专门用来测试 6.3astra 的测试方案", challenge: DOT_MATRIX_CHALLENGE },
 } satisfies Record<CandyTemplate, { label: string; description: string; challenge?: CandyChallenge }>;
 
 export function candyTemplateLabel(template: CandyTemplate = "candy"): string {
