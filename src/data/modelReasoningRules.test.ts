@@ -59,6 +59,22 @@ describe("modelReasoningRules", () => {
     expect(futureGlmRule?.defaultEffort).toBe("max");
 
     // Moonshot Kimi 系列与子版本互不抢占
+    const kimiK32FlashRule = findModelReasoningRule("kimi-k3.2-flash");
+    expect(kimiK32FlashRule?.series).toBe("Kimi K3.2");
+    expect(kimiK32FlashRule?.isOverride).toBe(false);
+    expect(kimiK32FlashRule?.supportedEfforts).toEqual([
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max",
+    ]);
+    expect(kimiK32FlashRule?.defaultEffort).toBe("max");
+    expect(kimiK32FlashRule?.allowDisableReasoning).toBe(false);
+
+    const slashKimiK32Rule = findModelReasoningRule("moonshot/kimi-k3.2-flash");
+    expect(slashKimiK32Rule?.series).toBe("Kimi K3.2");
+
     const kimiK31ProRule = findModelReasoningRule("kimi-k3.1-pro");
     expect(kimiK31ProRule?.series).toBe("Kimi K3.1");
     expect(kimiK31ProRule?.supportedEfforts).toEqual(["low", "high", "max"]);
@@ -242,6 +258,34 @@ describe("modelReasoningRules", () => {
     expect(opus55Rule?.defaultEffort).toBe("medium");
     expect(opus55Rule?.allowDisableReasoning).toBe(false);
     expect(findModelReasoningRule("Claude 5.5 Opus")?.model).toBe("Claude 5.5 Opus");
+
+    // Anthropic Claude 5.6 系列（自适应思考始终开启，默认 medium）
+    for (const claude56Id of [
+      "claude-sonnet-5-6",
+      "claude-opus-5-6",
+      "anthropic/claude-sonnet-5-6",
+      "anthropic/claude-opus-5-6",
+      "claude-sonnet-5-6-20261201",
+      "claude-opus-5-6-20261201",
+      "claude-sonnet-5.6",
+      "claude-opus-5.6",
+      "Claude 5.6 Sonnet",
+      "Claude 5.6 Opus",
+    ]) {
+      const claude56Rule = findModelReasoningRule(claude56Id);
+      expect(claude56Rule?.series, `${claude56Id} 应命中 Claude 5.6 系列`).toBe("Claude 5.6");
+      expect(claude56Rule?.isOverride).toBe(false);
+      expect(claude56Rule?.supportedEfforts).toEqual([
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+      ]);
+      expect(claude56Rule?.defaultEffort).toBe("medium");
+      expect(claude56Rule?.allowDisableReasoning).toBe(false);
+      expect(claude56Rule?.requiresAdaptiveThinking).toBe(true);
+    }
 
     // Anthropic Claude Fable 5 / 5.1 / 5.2 系列
     for (const fableId of [
@@ -572,6 +616,15 @@ describe("modelReasoningRules", () => {
     // GLM-5.3 FlashX 不支持 medium，应修正为默认 max
     expect(resolveValidReasoningEffort("glm-5.3-flashx", "medium")).toBe("max");
 
+    // Kimi K3.2 Flash 始终开启思考，不支持 none 与 minimal，支持 5 档并默认 max
+    expect(resolveValidReasoningEffort("kimi-k3.2-flash", "none")).toBe("max");
+    expect(resolveValidReasoningEffort("kimi-k3.2-flash", "minimal")).toBe("max");
+    expect(resolveValidReasoningEffort("kimi-k3.2-flash", "low")).toBe("low");
+    expect(resolveValidReasoningEffort("kimi-k3.2-flash", "medium")).toBe("medium");
+    expect(resolveValidReasoningEffort("kimi-k3.2-flash", "high")).toBe("high");
+    expect(resolveValidReasoningEffort("kimi-k3.2-flash", "xhigh")).toBe("xhigh");
+    expect(resolveValidReasoningEffort("kimi-k3.2-flash", "max")).toBe("max");
+
     // Kimi K3.1 Pro 始终开启思考，不支持 none 与 medium，应修正为默认 max
     expect(resolveValidReasoningEffort("kimi-k3.1-pro", "none")).toBe("max");
     expect(resolveValidReasoningEffort("kimi-k3.1-pro", "medium")).toBe("max");
@@ -591,6 +644,16 @@ describe("modelReasoningRules", () => {
     expect(resolveValidReasoningEffort("gpt-6.1-luna", "none")).toBe("medium");
     expect(resolveValidReasoningEffort("gpt-6.1-luna", "xhigh")).toBe("xhigh");
 
+    // Claude 5.6 系列：始终开启思考，不支持 none 与 minimal，默认 medium
+    expect(resolveValidReasoningEffort("claude-sonnet-5-6", "none")).toBe("medium");
+    expect(resolveValidReasoningEffort("claude-sonnet-5-6", "minimal")).toBe("medium");
+    expect(resolveValidReasoningEffort("claude-sonnet-5-6", "xhigh")).toBe("xhigh");
+    expect(resolveValidReasoningEffort("claude-sonnet-5-6", "max")).toBe("max");
+    expect(resolveValidReasoningEffort("claude-opus-5-6", "none")).toBe("medium");
+    expect(resolveValidReasoningEffort("claude-opus-5-6", "minimal")).toBe("medium");
+    expect(resolveValidReasoningEffort("claude-opus-5-6", "xhigh")).toBe("xhigh");
+    expect(resolveValidReasoningEffort("claude-opus-5-6", "max")).toBe("max");
+
     // Claude Fable 5 / 5.1 / 5.2 系列：始终开启思考，不支持 none，其余 5 档保留
     expect(resolveValidReasoningEffort("claude-fable-5", "none")).toBe("high");
     expect(resolveValidReasoningEffort("claude-fable-5-1", "none")).toBe("high");
@@ -603,6 +666,9 @@ describe("modelReasoningRules", () => {
   it("resolveReasoningEffortAtMost 优先命中目标档位并在不支持时降级至更低档位", () => {
     expect(resolveReasoningEffortAtMost("gpt-6.3-astra", "medium")).toBe("medium");
     expect(resolveReasoningEffortAtMost("claude-sonnet-5-5", "medium")).toBe("medium");
+    expect(resolveReasoningEffortAtMost("claude-sonnet-5-6", "medium")).toBe("medium");
+    expect(resolveReasoningEffortAtMost("claude-opus-5-6", "medium")).toBe("medium");
+    expect(resolveReasoningEffortAtMost("kimi-k3.2-flash", "medium")).toBe("medium");
     expect(resolveReasoningEffortAtMost("gemini-4-argon", "medium")).toBe("medium");
     expect(resolveReasoningEffortAtMost("qwen3.8-max", "medium")).toBe("medium");
     expect(resolveReasoningEffortAtMost("grok-4.6", "medium")).toBe("medium");
@@ -637,6 +703,8 @@ describe("modelReasoningRules", () => {
     // 官方强制要求自适应思考的模型 (即传 enabled 会报 400 的模型)：4.7, 4.8 及 5.x+ 系列
     expect(isAdaptiveThinkingRequired("claude-sonnet-5-5")).toBe(true);
     expect(isAdaptiveThinkingRequired("claude-opus-5-5")).toBe(true);
+    expect(isAdaptiveThinkingRequired("claude-sonnet-5-6")).toBe(true);
+    expect(isAdaptiveThinkingRequired("claude-opus-5-6")).toBe(true);
     expect(isAdaptiveThinkingRequired("claude-fable-5")).toBe(true);
     expect(isAdaptiveThinkingRequired("claude-fable-5-1")).toBe(true);
     expect(isAdaptiveThinkingRequired("claude-fable-5-2")).toBe(true);

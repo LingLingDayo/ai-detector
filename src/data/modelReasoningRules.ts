@@ -165,6 +165,12 @@ export const SERIES_REASONING_RULES: readonly SeriesReasoningRule[] = [
   // ==================== Moonshot Kimi ====================
   {
     vendor: "Moonshot Kimi",
+    series: "Kimi K3.2",
+    supportedEfforts: ["low", "medium", "high", "xhigh", "max"],
+    defaultEffort: "max",
+  },
+  {
+    vendor: "Moonshot Kimi",
     series: "Kimi K3.1",
     supportedEfforts: ["low", "high", "max"],
     defaultEffort: "max",
@@ -253,6 +259,17 @@ export const SERIES_REASONING_RULES: readonly SeriesReasoningRule[] = [
     patterns: [
       /^claude-(?:sonnet|opus|haiku|mythos)-(?:5-5|5\.5)(?:$|[-_:])/,
       /^claude-(?:5-5|5\.5)(?:$|[-_:])/,
+    ],
+  },
+  {
+    vendor: "Anthropic Claude",
+    series: "Claude 5.6",
+    supportedEfforts: ["low", "medium", "high", "xhigh", "max"],
+    defaultEffort: "medium",
+    requiresAdaptiveThinking: true,
+    patterns: [
+      /^claude-(?:sonnet|opus|haiku|mythos)-(?:5-6|5\.6)(?:$|[-_:])/,
+      /^claude-(?:5-6|5\.6)(?:$|[-_:])/,
     ],
   },
   {
