@@ -46,11 +46,20 @@ class TestElement {
   props: Record<string, unknown> = {};
   text = "";
   rect = { left: 700, right: 794, top: 300, bottom: 328, width: 94, height: 28 };
+  customRect: { left: number; right: number; top: number; bottom: number; width: number; height: number } | null = null;
   offsetHeight = 30;
 
   constructor(readonly tag: string) {}
 
+  get parentElement(): TestElement | null {
+    return this.parent;
+  }
+
   getBoundingClientRect() {
+    if (this.customRect) return this.customRect;
+    if (hasClass(this, "custom-select-dropdown")) {
+      return { left: 696, right: 798, top: 296, bottom: 390, width: 102, height: 94 };
+    }
     return this.rect;
   }
 
@@ -214,7 +223,7 @@ describe("CustomSelect descriptionMode", () => {
     expect(tooltips).toHaveLength(1);
     expect(textContent(tooltips[0])).toContain("这是一种专门用来测试 6.3astra 的测试方案");
     expect(hasClass(tooltips[0], "is-left")).toBe(true);
-    expect((tooltips[0].props.style as Record<string, string>).right).toBe("268px");
+    expect((tooltips[0].props.style as Record<string, string>).right).toBe("272px");
     expect(winAddListener).toHaveBeenCalledTimes(2);
 
     (optionEls[2].props.onMouseleave as () => void)();
@@ -255,6 +264,8 @@ describe("CustomSelect descriptionMode", () => {
     (trigger.props.onClick as () => void)();
     await Vue.nextTick();
 
+    const dropdown = findAll(root, (n) => hasClass(n, "custom-select-dropdown"))[0];
+    dropdown.customRect = { left: 36, right: 138, top: 196, bottom: 290, width: 102, height: 94 };
     const optionEls = findAll(root, (n) => hasClass(n, "custom-select-option"));
     optionEls[1].rect = { left: 40, right: 134, top: 200, bottom: 228, width: 94, height: 28 };
     (optionEls[1].props.onMouseenter as (e: unknown) => void)({ currentTarget: optionEls[1] });
@@ -262,10 +273,42 @@ describe("CustomSelect descriptionMode", () => {
 
     const tooltip = findAll(bodyEl, (n) => n.props.role === "tooltip")[0];
     expect(hasClass(tooltip, "is-right")).toBe(true);
-    expect((tooltip.props.style as Record<string, string>).left).toBe("142px");
+    expect((tooltip.props.style as Record<string, string>).left).toBe("146px");
     expect(textContent(tooltip)).toContain("糖果题变体，可绕过通过关键词匹配的作弊");
 
     app.unmount();
     expect(winRemoveListener).toHaveBeenCalledTimes(2);
+  });
+
+  it("出现纵向滚动条时按 clientWidth 定位，避免 tooltip 向左偏移", async () => {
+    vi.stubGlobal("document", {
+      documentElement: { clientWidth: 949, clientHeight: 720 },
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    const root = new TestElement("div");
+    const app = createTestRenderer(bodyEl).createApp({
+      render: () =>
+        Vue.h(CustomSelect, {
+          modelValue: "dot_matrix",
+          options,
+          descriptionMode: "tooltip",
+        }),
+    });
+    app.mount(root);
+
+    const trigger = findAll(root, (n) => hasClass(n, "custom-select-trigger"))[0];
+    (trigger.props.onClick as () => void)();
+    await Vue.nextTick();
+
+    const optionEls = findAll(root, (n) => hasClass(n, "custom-select-option"));
+    (optionEls[2].props.onMouseenter as (e: unknown) => void)({ currentTarget: optionEls[2] });
+    await Vue.nextTick();
+
+    const tooltip = findAll(bodyEl, (n) => n.props.role === "tooltip")[0];
+    // 949 - 696 + 8 = 261px（而不是包含 11px 滚动条的 960 - 696 + 8 = 272px）
+    expect((tooltip.props.style as Record<string, string>).right).toBe("261px");
+
+    app.unmount();
   });
 });

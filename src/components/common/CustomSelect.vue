@@ -72,15 +72,23 @@ const activeTooltipOption = computed(() => {
 
 function updateTooltipPosition(): void {
   if (!tooltipAnchorEl || !isOpen.value || !activeTooltipOption.value) return;
-  const rect = tooltipAnchorEl.getBoundingClientRect();
-  const spaceLeft = rect.left - TOOLTIP_MARGIN - TOOLTIP_GAP;
-  const spaceRight = window.innerWidth - rect.right - TOOLTIP_MARGIN - TOOLTIP_GAP;
+  const optionRect = tooltipAnchorEl.getBoundingClientRect();
+  const dropdownEl = dropdownListRef.value?.parentElement;
+  const horizontalRect = dropdownEl ? dropdownEl.getBoundingClientRect() : optionRect;
+  // position: fixed 的 right 相对布局视口（不含滚动条）计算，需优先取 clientWidth 避免滚动条出现后间距被拉大
+  const viewportWidth = document.documentElement?.clientWidth || window.innerWidth;
+  const viewportHeight = document.documentElement?.clientHeight || window.innerHeight;
+  const spaceLeft = horizontalRect.left - TOOLTIP_MARGIN - TOOLTIP_GAP;
+  const spaceRight = viewportWidth - horizontalRect.right - TOOLTIP_MARGIN - TOOLTIP_GAP;
   const placeLeft = spaceLeft >= spaceRight;
   const availableWidth = Math.max(120, Math.min(TOOLTIP_MAX_WIDTH, placeLeft ? spaceLeft : spaceRight));
   const tooltipHeight = tooltipRef.value?.offsetHeight || 30;
   const top = Math.max(
     TOOLTIP_MARGIN,
-    Math.min(rect.top + (rect.height - tooltipHeight) / 2, window.innerHeight - tooltipHeight - TOOLTIP_MARGIN)
+    Math.min(
+      optionRect.top + (optionRect.height - tooltipHeight) / 2,
+      viewportHeight - tooltipHeight - TOOLTIP_MARGIN
+    )
   );
 
   tooltipSide.value = placeLeft ? "left" : "right";
@@ -88,8 +96,8 @@ function updateTooltipPosition(): void {
     top: `${top}px`,
     maxWidth: `${availableWidth}px`,
     ...(placeLeft
-      ? { right: `${window.innerWidth - rect.left + TOOLTIP_GAP}px`, left: "auto" }
-      : { left: `${rect.right + TOOLTIP_GAP}px`, right: "auto" }),
+      ? { right: `${viewportWidth - horizontalRect.left + TOOLTIP_GAP}px`, left: "auto" }
+      : { left: `${horizontalRect.right + TOOLTIP_GAP}px`, right: "auto" }),
   };
 }
 
