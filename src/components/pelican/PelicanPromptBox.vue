@@ -97,16 +97,19 @@ function updatePresetDropdownPosition(): void {
   const anchor = presetWrapperRef.value;
   if (!anchor) return;
   const rect = anchor.getBoundingClientRect();
+  // position: fixed 的 right/bottom 相对布局视口（不含滚动条）计算，优先取 clientWidth/clientHeight 避免滚动条导致偏移
+  const viewportWidth = document.documentElement?.clientWidth || window.innerWidth;
+  const viewportHeight = document.documentElement?.clientHeight || window.innerHeight;
   const menuHeight = presetDropdownRef.value?.offsetHeight || PRESET_DROPDOWN_ESTIMATED_HEIGHT;
-  const spaceBelow = window.innerHeight - rect.bottom;
+  const spaceBelow = viewportHeight - rect.bottom;
   const spaceAbove = rect.top;
   const dropUp = spaceBelow < menuHeight + 8 && spaceAbove > spaceBelow;
 
   isPresetDropdownDropUp.value = dropUp;
   presetDropdownStyle.value = {
-    right: `${Math.max(8, window.innerWidth - rect.right)}px`,
+    right: `${Math.max(8, viewportWidth - rect.right)}px`,
     ...(dropUp
-      ? { bottom: `${window.innerHeight - rect.top + 4}px`, top: "auto" }
+      ? { bottom: `${viewportHeight - rect.top + 4}px`, top: "auto" }
       : { top: `${rect.bottom + 4}px`, bottom: "auto" }),
   };
 }
