@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { PelicanContentType } from "../../stores/pelicanTest";
+import { formatHistoryTime } from "../../utils/pelicanFormatters";
 import {
   buildPelicanPreviewDocument,
   getPelicanAnimationKey,
@@ -15,14 +16,18 @@ const props = withDefaults(
     contentType?: PelicanContentType;
     rawText: string;
     bgTheme?: "dark" | "light";
+    testedAt?: number;
   }>(),
   {
     content: "",
     svg: "",
     contentType: "svg",
     bgTheme: "dark",
+    testedAt: 0,
   }
 );
+
+const testedAtLabel = computed(() => formatHistoryTime(props.testedAt));
 
 const displayContent = computed(() => props.content || props.svg || "");
 
@@ -81,6 +86,7 @@ const previewDocument = computed(() => {
           scrolling="no"
         ></iframe>
       </div>
+      <span v-if="testedAtLabel" class="stage-timestamp">{{ testedAtLabel }}</span>
     </div>
 
     <!-- 未提取出 SVG/HTML 且有原始返回文本态 -->
@@ -127,6 +133,12 @@ const previewDocument = computed(() => {
       code {
         color: #92400e;
       }
+    }
+
+    .stage-timestamp {
+      color: rgba(51, 65, 85, 0.82);
+      background: rgba(255, 255, 255, 0.68);
+      border-color: rgba(100, 116, 139, 0.22);
     }
   }
 }
@@ -197,6 +209,31 @@ const previewDocument = computed(() => {
   border: none;
   background: transparent;
   display: block;
+}
+
+.stage-timestamp {
+  position: absolute;
+  right: 10px;
+  bottom: 8px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 7px;
+  border-radius: 9999px;
+  font-size: 11px;
+  line-height: 1;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.2px;
+  color: rgba(226, 232, 240, 0.72);
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  pointer-events: none;
+  user-select: none;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
 }
 
 .fallback-text-box {

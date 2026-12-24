@@ -186,7 +186,6 @@ async function handleDownloadContent(format: PelicanDownloadFormat): Promise<voi
       :streamed-text-tail="streamedTextTail"
       :model-name="modelName"
       :duration-ms="durationMs"
-      :tested-at="testedAt"
       :thinking-ms="thinkingMs"
       :retry-attempt="retryAttempt"
       :bg-theme="pelicanStore.bgTheme"
@@ -219,6 +218,7 @@ async function handleDownloadContent(format: PelicanDownloadFormat): Promise<voi
       :content-type="contentType"
       :raw-text="rawText"
       :bg-theme="pelicanStore.bgTheme"
+      :tested-at="testedAt"
     />
 
     <!-- 可折叠的源码展示区 -->
