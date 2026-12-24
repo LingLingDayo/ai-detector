@@ -39,7 +39,11 @@ import {
 } from "../utils/candyEvaluation";
 import { computeProgress, computeRunningStatusDesc } from "../utils/probeEvaluation";
 import { importHistoryItems } from "../utils/historyImport";
-import { CANDY_TEMPLATES, DOT_MATRIX_LIMIT } from "../data/candyTemplates";
+import {
+  CANDY_TEMPLATES,
+  DOT_MATRIX_LIMIT,
+  resolveDotMatrixReasoningEffort,
+} from "../data/candyTemplates";
 import { useToast } from "../composables/useToast";
 
 function createChallenges(template: CandyTemplate, count: number): CandyChallenge[] {
@@ -321,7 +325,10 @@ export const useCandyTestStore = defineStore("candyTest", () => {
     hasResult.value = true;
   }
 
-  function resolveCandyOptions(config?: Partial<ClientConfig>): ResolvedCandyOptions | null {
+  function resolveCandyOptions(
+    config?: Partial<ClientConfig>,
+    template: CandyTemplate = selectedTemplate.value
+  ): ResolvedCandyOptions | null {
     const configStore = useConfigStore();
     const candyConfig = configStore.candyConfig;
     const baseUrl = (
@@ -345,10 +352,14 @@ export const useCandyTestStore = defineStore("candyTest", () => {
     ).trim();
     const apiFormat =
       config?.apiFormat ?? candyConfig.apiFormat ?? lastUsedConfig?.apiFormat;
-    const reasoningEffort =
+    const rawReasoningEffort =
       config?.reasoningEffort ??
       candyConfig.reasoningEffort ??
       lastUsedConfig?.reasoningEffort;
+    const reasoningEffort =
+      template === "dot_matrix"
+        ? resolveDotMatrixReasoningEffort(model)
+        : rawReasoningEffort;
     const isStream =
       (config?.stream ?? candyConfig.stream ?? lastUsedConfig?.stream) !== false;
     const timeoutSeconds = useSettingsStore().resolveRequestTimeout(isStream);
@@ -438,7 +449,7 @@ export const useCandyTestStore = defineStore("candyTest", () => {
   }
 
   async function startTest(config: ClientConfig, configName?: string): Promise<void> {
-    const options = resolveCandyOptions(config);
+    const options = resolveCandyOptions(config, selectedTemplate.value);
     if (!options) return;
 
     sessionId += 1;
@@ -505,7 +516,8 @@ export const useCandyTestStore = defineStore("candyTest", () => {
     if (index < 0 || index >= totalCount.value) return;
     if (steps.value[index]?.state === "working") return;
 
-    const options = resolveCandyOptions(config);
+    const challenge = currentChallenges.value[index];
+    const options = resolveCandyOptions(config, challenge.template ?? selectedTemplate.value);
     if (!options) return;
 
     stepAbortControllers.get(index)?.abort();
@@ -513,12 +525,16 @@ export const useCandyTestStore = defineStore("candyTest", () => {
     stepTickets.set(index, ticket);
     const currentSessionId = sessionId;
 
+    const rawReasoningEffort =
+      config?.reasoningEffort ??
+      useConfigStore().candyConfig.reasoningEffort ??
+      lastUsedConfig?.reasoningEffort;
     lastUsedConfig = {
       baseUrl: options.baseUrl,
       apiKey: options.apiKey,
       modelName: options.model,
       apiFormat: options.apiFormat,
-      reasoningEffort: options.reasoningEffort,
+      reasoningEffort: rawReasoningEffort,
       stream: options.isStream,
     };
     if (configName) lastUsedConfigName = configName;
@@ -526,8 +542,6 @@ export const useCandyTestStore = defineStore("candyTest", () => {
     hasStarted.value = true;
     isRunning.value = true;
     testedModel.value = options.model;
-
-    const challenge = currentChallenges.value[index];
 
     hasResult.value = false;
     analysisResult.value = null;

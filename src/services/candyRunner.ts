@@ -1,5 +1,6 @@
 import { sendProbe } from "./api";
 import { evaluateCandyChallenge } from "../utils/candyChallenge";
+import { resolveDotMatrixReasoningEffort } from "../data/candyTemplates";
 import type { CandyChallenge, CandyEvaluationResult } from "../types";
 import {
   DEFAULT_REQUEST_RETRY_COUNT,
@@ -52,6 +53,11 @@ export async function executeSingleCandy(
   let durationMs = 0;
   let lastErrMsg = "";
 
+  const effectiveReasoningEffort =
+    challenge.template === "dot_matrix"
+      ? resolveDotMatrixReasoningEffort(model)
+      : reasoningEffort;
+
   // 仅针对接口请求异常或空响应进行重试；若模型返回了非空文本但算错答案，直接记录其真实错误答案，不重复刷题
   const maxAttempts = 1 + Math.max(0, retryCount ?? DEFAULT_REQUEST_RETRY_COUNT);
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -67,7 +73,7 @@ export async function executeSingleCandy(
         prompt: challenge.prompt,
         includeReasoningTokens: challenge.template === "dot_matrix",
         apiFormat: apiFormat || "chat_completions",
-        reasoningEffort,
+        reasoningEffort: effectiveReasoningEffort,
         stream,
         timeoutSeconds,
         signal,

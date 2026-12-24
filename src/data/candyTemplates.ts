@@ -1,6 +1,11 @@
 import type { CandyChallenge, CandyTemplate } from "../types";
+import {
+  resolveReasoningEffortAtMost,
+  type ReasoningEffortLevel,
+} from "./modelReasoningRules";
 
 export const DOT_MATRIX_LIMIT = 210;
+export const DOT_MATRIX_REASONING_EFFORT: ReasoningEffortLevel = "medium";
 
 export const BADGE_CHALLENGE: CandyChallenge = {
   id: "badge",
@@ -45,4 +50,19 @@ export const CANDY_TEMPLATES = {
 
 export function candyTemplateLabel(template: CandyTemplate = "candy"): string {
   return CANDY_TEMPLATES[template]?.label ?? "未知模板";
+}
+
+export function resolveDotMatrixReasoningEffort(modelName?: string): ReasoningEffortLevel {
+  return resolveReasoningEffortAtMost(modelName, DOT_MATRIX_REASONING_EFFORT);
+}
+
+export function formatDotMatrixReasoningNotice(
+  effort: ReasoningEffortLevel,
+  modelName?: string
+): string {
+  if (effort === DOT_MATRIX_REASONING_EFFORT) {
+    return `点阵测试强制使用 ${effort}，期间不可调整`;
+  }
+  const modelLabel = modelName?.trim() || "当前模型";
+  return `${modelLabel} 不支持 ${DOT_MATRIX_REASONING_EFFORT}，已降级为 ${effort} 且不可调整`;
 }

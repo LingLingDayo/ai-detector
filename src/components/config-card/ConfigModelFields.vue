@@ -12,6 +12,8 @@ const props = defineProps<{
   apiKey: string;
   disabled: boolean;
   isCustomModel?: boolean;
+  forcedReasoningEffort?: string;
+  reasoningEffortLockMessage?: string;
 }>();
 
 const emit = defineEmits<{
@@ -19,9 +21,28 @@ const emit = defineEmits<{
   (e: "update:apiFormat", value: string): void;
   (e: "update:reasoningEffort", value: string): void;
   (e: "update:isCustomModel", value: boolean): void;
+  (e: "reasoning-locked-click"): void;
 }>();
 
 const comboboxRef = ref<InstanceType<typeof ModelCombobox> | null>(null);
+const isReasoningLocked = computed(() => Boolean(props.forcedReasoningEffort));
+const displayedReasoningEffort = computed(
+  () => props.forcedReasoningEffort ?? props.reasoningEffort
+);
+
+function handleLockedReasoningClick(): void {
+  if (isReasoningLocked.value && !props.disabled) {
+    emit("reasoning-locked-click");
+  }
+}
+
+function handleReasoningUpdate(value: string): void {
+  if (isReasoningLocked.value) {
+    emit("reasoning-locked-click");
+    return;
+  }
+  emit("update:reasoningEffort", value);
+}
 
 // 模型变更后自动将思考强度限定或修正到合法档位
 watch(
@@ -79,16 +100,24 @@ defineExpose({
       />
     </div>
 
-    <div class="form-group reasoning-select-group">
-      <label for="reasoning-effort" title="配置模型的深度思考与推理强度">
+    <div
+      class="form-group reasoning-select-group"
+      :class="{ 'is-reasoning-locked': isReasoningLocked }"
+      :title="isReasoningLocked ? reasoningEffortLockMessage : undefined"
+      @click="handleLockedReasoningClick"
+    >
+      <label
+        for="reasoning-effort"
+        :title="isReasoningLocked ? reasoningEffortLockMessage : '配置模型的深度思考与推理强度'"
+      >
         思考强度
       </label>
       <CustomSelect
         id="reasoning-effort"
-        :model-value="reasoningEffort"
+        :model-value="displayedReasoningEffort"
         :options="reasoningOptions"
-        :disabled="disabled"
-        @update:model-value="emit('update:reasoningEffort', $event)"
+        :disabled="disabled || isReasoningLocked"
+        @update:model-value="handleReasoningUpdate"
       />
     </div>
   </div>
@@ -102,6 +131,10 @@ defineExpose({
 .reasoning-select-group {
   flex: 0 0 210px;
   width: 210px;
+
+  &.is-reasoning-locked {
+    cursor: not-allowed;
+  }
 
   @media (max-width: 600px) {
     flex: 1 1 auto;

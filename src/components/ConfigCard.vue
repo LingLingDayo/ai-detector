@@ -19,6 +19,12 @@ import { useClipboard } from "../composables/useClipboard";
 import { useToast } from "../composables/useToast";
 import { formatDurationMs } from "../utils/connectionMetrics";
 import { getModelRoutingStatus } from "../utils/modelRouting";
+import {
+  DOT_MATRIX_REASONING_EFFORT,
+  formatDotMatrixReasoningNotice,
+  resolveDotMatrixReasoningEffort,
+} from "../data/candyTemplates";
+import type { ReasoningEffortLevel } from "../constants";
 
 const configStore = useConfigStore();
 const appStore = useAppStore();
@@ -100,6 +106,61 @@ const currentSettingsSummary = computed(() => props.settingsSummary ?? configSto
 const currentConfigModified = computed(() => props.isConfigModified ?? configStore.isConfigModified);
 const currentConfigSaved = computed(() => props.isCurrentConfigSaved ?? configStore.isCurrentConfigSaved);
 const currentConnectionMode = computed(() => connectionStore.connectionMode);
+const isDotMatrixActive = computed(
+  () => currentActiveMode.value === "candy" && candyStore.selectedTemplate === "dot_matrix"
+);
+const forcedReasoningEffort = computed(() =>
+  isDotMatrixActive.value
+    ? resolveDotMatrixReasoningEffort(activeConfig.value.modelName)
+    : undefined
+);
+const reasoningEffortLockMessage = computed(() =>
+  forcedReasoningEffort.value
+    ? formatDotMatrixReasoningNotice(forcedReasoningEffort.value, activeConfig.value.modelName)
+    : ""
+);
+
+function showDotMatrixReasoningToast(effort: ReasoningEffortLevel): void {
+  showToast({
+    type: "info",
+    title:
+      effort === DOT_MATRIX_REASONING_EFFORT
+        ? `已切换思考强度为 ${effort}`
+        : `已降级思考强度为 ${effort}`,
+    message: formatDotMatrixReasoningNotice(effort, activeConfig.value.modelName),
+    duration: 3500,
+  });
+}
+
+function handleLockedReasoningClick(): void {
+  if (!forcedReasoningEffort.value) return;
+  showToast({
+    type: "warning",
+    title: "点阵测试不可调整思考强度",
+    message: reasoningEffortLockMessage.value,
+    duration: 3000,
+  });
+}
+
+watch(
+  [isDotMatrixActive, () => activeConfig.value.modelName],
+  ([active, newModel], [wasActive, oldModel]) => {
+    if (!active) return;
+    const effort = resolveDotMatrixReasoningEffort(newModel);
+    if (!wasActive) {
+      if (activeConfig.value.reasoningEffort !== effort) {
+        showDotMatrixReasoningToast(effort);
+      }
+      return;
+    }
+    if (newModel !== oldModel) {
+      const prevEffort = resolveDotMatrixReasoningEffort(oldModel);
+      if (effort !== prevEffort) {
+        showDotMatrixReasoningToast(effort);
+      }
+    }
+  }
+);
 
 const isCurrentRunning = computed(() => {
   if (currentActiveMode.value === "probe") return currentProbeRunning.value;
@@ -383,6 +444,9 @@ defineExpose({
         :base-url="activeConfig.baseUrl"
         :api-key="activeConfig.apiKey"
         :disabled="isCurrentRunning"
+        :forced-reasoning-effort="forcedReasoningEffort"
+        :reasoning-effort-lock-message="reasoningEffortLockMessage"
+        @reasoning-locked-click="handleLockedReasoningClick"
       />
 
       <!-- 更多设置折叠区 -->

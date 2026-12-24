@@ -37,6 +37,7 @@ export {
   getSupportedReasoningEfforts,
   getReasoningOptionsForModel,
   resolveValidReasoningEffort,
+  resolveReasoningEffortAtMost,
   isAdaptiveThinkingRequired,
   isAdaptiveThinkingModel,
   isClaudeFamilyModel,

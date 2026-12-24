@@ -7,6 +7,7 @@ import {
   findModelReasoningRule,
   getReasoningOptionsForModel,
   resolveValidReasoningEffort,
+  resolveReasoningEffortAtMost,
   isAdaptiveThinkingRequired,
   isThinkingSwitchModel,
 } from "./modelReasoningRules";
@@ -597,6 +598,26 @@ describe("modelReasoningRules", () => {
     expect(resolveValidReasoningEffort("claude-fable-5-2", "minimal")).toBe("high");
     expect(resolveValidReasoningEffort("claude-fable-5-2", "xhigh")).toBe("xhigh");
     expect(resolveValidReasoningEffort("claude-fable-5-2", "max")).toBe("max");
+  });
+
+  it("resolveReasoningEffortAtMost 优先命中目标档位并在不支持时降级至更低档位", () => {
+    expect(resolveReasoningEffortAtMost("gpt-6.3-astra", "medium")).toBe("medium");
+    expect(resolveReasoningEffortAtMost("claude-sonnet-5-5", "medium")).toBe("medium");
+    expect(resolveReasoningEffortAtMost("gemini-4-argon", "medium")).toBe("medium");
+    expect(resolveReasoningEffortAtMost("qwen3.8-max", "medium")).toBe("medium");
+    expect(resolveReasoningEffortAtMost("grok-4.6", "medium")).toBe("medium");
+    expect(resolveReasoningEffortAtMost("unknown-model", "medium")).toBe("medium");
+
+    // 不支持 medium 时取最接近的更低档位
+    expect(resolveReasoningEffortAtMost("glm-5.3", "medium")).toBe("low");
+    expect(resolveReasoningEffortAtMost("kimi-k3.1-pro", "medium")).toBe("low");
+    expect(resolveReasoningEffortAtMost("deepseek-v4", "medium")).toBe("low");
+    expect(resolveReasoningEffortAtMost("deepseek-flash", "medium")).toBe("low");
+    expect(resolveReasoningEffortAtMost("mimo-v2.6-pro", "medium")).toBe("none");
+
+    // 自定义目标档位：向下回退与无更低档位时回退最低支持档位
+    expect(resolveReasoningEffortAtMost("gemini-4-argon", "xhigh")).toBe("high");
+    expect(resolveReasoningEffortAtMost("gpt-6.3-astra", "minimal")).toBe("low");
   });
 
   it("ALL_REASONING_EFFORT_OPTIONS 不再包含已移除的 ultra 档位", () => {

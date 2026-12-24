@@ -602,6 +602,9 @@ export function getReasoningOptionsForModel(
   }));
 }
 
+const REASONING_EFFORT_ORDER: readonly ReasoningEffortLevel[] =
+  ALL_REASONING_EFFORT_OPTIONS.map((opt) => opt.value);
+
 /**
  * 校验并修正当前思考强度
  * 若当前值不被指定模型支持，则平滑修正为该模型的默认值
@@ -623,4 +626,34 @@ export function resolveValidReasoningEffort(
 
   // 默认回退到 high
   return "high";
+}
+
+/**
+ * 解析不高于目标档位的最高已支持思考强度
+ * 若当前模型不支持目标档位，则降级至最接近的更低档位；若不存在更低档位，则回退至支持的最低档位。
+ */
+export function resolveReasoningEffortAtMost(
+  modelName?: string,
+  targetEffort: ReasoningEffortLevel = "medium"
+): ReasoningEffortLevel {
+  const supported = getSupportedReasoningEfforts(modelName);
+  if (supported.includes(targetEffort)) {
+    return targetEffort;
+  }
+
+  const targetIndex = REASONING_EFFORT_ORDER.indexOf(targetEffort);
+  for (let i = targetIndex - 1; i >= 0; i--) {
+    const candidate = REASONING_EFFORT_ORDER[i];
+    if (supported.includes(candidate)) {
+      return candidate;
+    }
+  }
+
+  for (const candidate of REASONING_EFFORT_ORDER) {
+    if (supported.includes(candidate)) {
+      return candidate;
+    }
+  }
+
+  return findModelReasoningRule(modelName)?.defaultEffort ?? targetEffort;
 }

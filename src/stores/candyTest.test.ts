@@ -18,6 +18,8 @@ import {
 import { useCandyTestStore } from "./candyTest";
 import { useConfigStore } from "./config";
 import { useSettingsStore } from "./settings";
+import { executeSingleCandy } from "../services/candyRunner";
+import { DOT_MATRIX_CHALLENGE } from "../data/candyTemplates";
 import { candySummary } from "../utils/candyFormatters";
 import * as api from "../services/api";
 import type { CandyHistoryItem, ProbeStepItem } from "../types";
@@ -275,11 +277,14 @@ describe("useCandyTestStore 状态管理、换一换与历史记录", () => {
       await store.startTest(config);
       expect(send.mock.calls.map(([options]) => options.prompt)).toEqual(prompts);
       expect(send.mock.calls.every(([opts]) => opts.includeReasoningTokens === (template === "dot_matrix"))).toBe(true);
+      const expectedEffort = template === "dot_matrix" ? "medium" : config.reasoningEffort;
+      expect(send.mock.calls.every(([opts]) => opts.reasoningEffort === expectedEffort)).toBe(true);
       expect(store.progressPercent).toBe(100);
       expect(store.completedCount).toBe(count);
       expect(store.candyHistoryList[0]).toMatchObject({
         template, passed: true, totalCount: count, correctCount: count, accuracy: 1,
         avgDurationMs: 320, totalDurationMs: count * 320,
+        reasoningEffort: expectedEffort,
       });
       expect(store.candyHistoryList[0].apiKey).not.toEqual(config.apiKey);
       expect(store.candyHistoryList[0].diagnostics).toHaveLength(count);
@@ -295,6 +300,51 @@ describe("useCandyTestStore 状态管理、换一换与历史记录", () => {
     expect(store.isDetailModalOpen).toBe(false);
     expect(store.currentCandyHistoryItem).toBeNull();
     expect(store.analysisResult).toBeNull();
+  });
+
+  it.each([
+    ["gpt-6.3-astra", "high", "medium"],
+    ["glm-5.3", "max", "low"],
+    ["deepseek-v4", "high", "low"],
+    ["mimo-v2.6-pro", "high", "none"],
+  ] as const)("点阵测试针对 %s 强制锁定思考强度（原始 %s -> 实际 %s）且不污染原配置", async (modelName, rawEffort, expectedEffort) => {
+    const store = useCandyTestStore();
+    const configStore = useConfigStore();
+    configStore.candyConfig.baseUrl = config.baseUrl;
+    configStore.candyConfig.apiKey = config.apiKey;
+    configStore.candyConfig.modelName = modelName;
+    configStore.candyConfig.reasoningEffort = rawEffort;
+
+    store.setTemplate("dot_matrix");
+    store.setQuestionCount(1);
+    const runConfig = { ...config, modelName, reasoningEffort: rawEffort };
+    const send = vi.spyOn(api, "sendProbe")
+      .mockResolvedValueOnce(reply("21", 100))
+      .mockResolvedValueOnce(reply("21", 100))
+      .mockResolvedValueOnce(reply("21", 100));
+
+    await store.startTest(runConfig);
+    expect(send.mock.calls[0][0].reasoningEffort).toBe(expectedEffort);
+    expect(store.candyHistoryList[0].reasoningEffort).toBe(expectedEffort);
+    expect(runConfig.reasoningEffort).toBe(rawEffort);
+    expect(configStore.candyConfig.reasoningEffort).toBe(rawEffort);
+
+    await store.retrySingleQuestion(0, runConfig);
+    expect(send.mock.calls[1][0].reasoningEffort).toBe(expectedEffort);
+    expect(store.candyHistoryList[0].reasoningEffort).toBe(expectedEffort);
+    expect(configStore.candyConfig.reasoningEffort).toBe(rawEffort);
+
+    await executeSingleCandy({
+      index: 0,
+      challenge: DOT_MATRIX_CHALLENGE,
+      baseUrl: config.baseUrl,
+      apiKey: config.apiKey,
+      model: modelName,
+      reasoningEffort: rawEffort,
+      stream: true,
+      timeoutSeconds: 60,
+    });
+    expect(send.mock.calls[2][0].reasoningEffort).toBe(expectedEffort);
   });
 
   it("逐题保留点阵用量、阈值与原始回答，重试和重载不覆盖历史", async () => {
