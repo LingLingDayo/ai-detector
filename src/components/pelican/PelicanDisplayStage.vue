@@ -136,9 +136,8 @@ const previewDocument = computed(() => {
     }
 
     .stage-timestamp {
-      color: rgba(51, 65, 85, 0.82);
-      background: rgba(255, 255, 255, 0.68);
-      border-color: rgba(100, 116, 139, 0.22);
+      color: rgba(71, 85, 105, 0.55);
+      text-shadow: 0 1px 2px rgba(255, 255, 255, 0.8);
     }
   }
 }
@@ -213,27 +212,20 @@ const previewDocument = computed(() => {
 
 .stage-timestamp {
   position: absolute;
-  right: 10px;
-  bottom: 8px;
+  right: 12px;
+  bottom: 9px;
   z-index: 2;
-  display: inline-flex;
-  align-items: center;
-  height: 19px;
-  padding: 0 7px;
-  border-radius: 9999px;
   font-size: 11px;
   line-height: 1;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.2px;
-  color: rgba(226, 232, 240, 0.72);
-  background: rgba(0, 0, 0, 0.35);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  color: rgba(226, 232, 240, 0.52);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
   pointer-events: none;
   user-select: none;
-  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+  white-space: nowrap;
+  transition: color 0.2s ease, text-shadow 0.2s ease;
 }
 
 .fallback-text-box {
