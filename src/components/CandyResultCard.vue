@@ -5,7 +5,7 @@ import type { CandyAnalysisResult, CandyHistoryItem } from "../types";
 import { useClipboard } from "../composables/useClipboard";
 import { candyTemplateLabel } from "../data/candyTemplates";
 import { candyPassRule, candyStepVerdict, candyVerdict } from "../utils/candyEvaluation";
-import { candyAccuracy, candyDetail, candySummary, candyUsage } from "../utils/candyFormatters";
+import { candyAccuracy, candySummary, candyUsage } from "../utils/candyFormatters";
 import { formatDurationMs } from "../utils/connectionMetrics";
 import { useCandyTestStore } from "../stores";
 
@@ -110,21 +110,6 @@ function handleCopyResult(): void {
           总计耗时 {{ formatDurationMs(analysis.totalDurationMs) }}
         </span>
       </div>
-    </div>
-
-    <!-- 诊断详情药丸条 -->
-    <div class="diagnostics-bar" id="candy-diagnostics-bar">
-      <span
-        v-for="d in analysis.diagnostics"
-        :key="d.index"
-        class="diag-pill clickable"
-        :class="d.isCorrect === null ? 'unknown' : d.isCorrect ? 'accepted' : 'rejected'"
-        :title="candyDetail(d)"
-        @click="candyStore.openDetailModal(d.index)"
-      >
-        第 {{ d.index + 1 }} 题 · {{ candyStepVerdict(d) }}
-        <template v-if="d.template === 'dot_matrix'"> · {{ candyUsage(d) }}</template>
-      </span>
     </div>
 
     <!-- 逐题判定依据 -->
@@ -343,44 +328,6 @@ function handleCopyResult(): void {
       .hero-prob-text {
         font-size: 12px;
         font-weight: 600;
-      }
-    }
-  }
-
-  .diagnostics-bar {
-    display: flex;
-    gap: 6px;
-    flex-wrap: wrap;
-    margin-bottom: 10px;
-
-    .diag-pill {
-      padding: 0 8px;
-      border-radius: 9999px;
-      font-size: 11px;
-      line-height: 18px;
-      gap: 5px;
-      transition: all var(--transition-fast);
-
-      &.clickable {
-        cursor: pointer;
-
-        &:hover {
-          transform: translateY(-1px);
-          box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
-          filter: brightness(1.15);
-        }
-      }
-
-      &.accepted {
-        background: var(--success-bg);
-        border: 1px solid rgba(16, 185, 129, 0.3);
-        color: var(--success-text);
-      }
-
-      &.rejected {
-        background: var(--danger-bg);
-        border: 1px solid rgba(239, 68, 68, 0.3);
-        color: var(--danger-text);
       }
     }
   }
