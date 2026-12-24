@@ -12,22 +12,25 @@ const props = defineProps<{
   apiKey: string;
   disabled: boolean;
   isCustomModel?: boolean;
-  forcedReasoningEffort?: string;
-  reasoningEffortLockMessage?: string;
+  reasoningEffortOverride?: string;
+  reasoningEffortLocked?: boolean;
+  reasoningEffortHint?: string;
 }>();
 
 const emit = defineEmits<{
   (e: "update:modelName", value: string): void;
   (e: "update:apiFormat", value: string): void;
   (e: "update:reasoningEffort", value: string): void;
+  (e: "update:reasoningEffortOverride", value: string): void;
   (e: "update:isCustomModel", value: boolean): void;
   (e: "reasoning-locked-click"): void;
 }>();
 
 const comboboxRef = ref<InstanceType<typeof ModelCombobox> | null>(null);
-const isReasoningLocked = computed(() => Boolean(props.forcedReasoningEffort));
+const isReasoningLocked = computed(() => props.reasoningEffortLocked === true);
+const hasReasoningOverride = computed(() => props.reasoningEffortOverride !== undefined);
 const displayedReasoningEffort = computed(
-  () => props.forcedReasoningEffort ?? props.reasoningEffort
+  () => props.reasoningEffortOverride ?? props.reasoningEffort
 );
 
 function handleLockedReasoningClick(): void {
@@ -39,6 +42,10 @@ function handleLockedReasoningClick(): void {
 function handleReasoningUpdate(value: string): void {
   if (isReasoningLocked.value) {
     emit("reasoning-locked-click");
+    return;
+  }
+  if (hasReasoningOverride.value) {
+    emit("update:reasoningEffortOverride", value);
     return;
   }
   emit("update:reasoningEffort", value);
@@ -103,12 +110,12 @@ defineExpose({
     <div
       class="form-group reasoning-select-group"
       :class="{ 'is-reasoning-locked': isReasoningLocked }"
-      :title="isReasoningLocked ? reasoningEffortLockMessage : undefined"
+      :title="reasoningEffortHint || undefined"
       @click="handleLockedReasoningClick"
     >
       <label
         for="reasoning-effort"
-        :title="isReasoningLocked ? reasoningEffortLockMessage : '配置模型的深度思考与推理强度'"
+        :title="reasoningEffortHint || '配置模型的深度思考与推理强度'"
       >
         思考强度
       </label>

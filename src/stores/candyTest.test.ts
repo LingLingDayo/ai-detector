@@ -344,7 +344,42 @@ describe("useCandyTestStore 状态管理、换一换与历史记录", () => {
       stream: true,
       timeoutSeconds: 60,
     });
-    expect(send.mock.calls[2][0].reasoningEffort).toBe(expectedEffort);
+    // 支持 medium 的模型始终强制使用 medium；不支持 medium 的模型直调时允许传入该模型支持的自定义档位
+    const expectedDirectEffort = modelName === "gpt-6.3-astra" ? "medium" : rawEffort;
+    expect(send.mock.calls[2][0].reasoningEffort).toBe(expectedDirectEffort);
+  });
+
+  it("点阵测试中不支持 medium 的模型允许自定义已支持档位并按自定义值发送和存档", async () => {
+    const store = useCandyTestStore();
+    const configStore = useConfigStore();
+    configStore.candyConfig.baseUrl = config.baseUrl;
+    configStore.candyConfig.apiKey = config.apiKey;
+    configStore.candyConfig.modelName = "glm-5.3";
+    configStore.candyConfig.reasoningEffort = "max";
+
+    store.setTemplate("dot_matrix");
+    store.setQuestionCount(1);
+    store.setDotMatrixCustomEffort("high");
+
+    const runConfig = { ...config, modelName: "glm-5.3", reasoningEffort: "max" };
+    const send = vi.spyOn(api, "sendProbe")
+      .mockResolvedValueOnce(reply("21", 100))
+      .mockResolvedValueOnce(reply("21", 100))
+      .mockResolvedValueOnce(reply("21", 100));
+
+    await store.startTest(runConfig);
+    expect(send.mock.calls[0][0].reasoningEffort).toBe("high");
+    expect(store.candyHistoryList[0].reasoningEffort).toBe("high");
+    expect(configStore.candyConfig.reasoningEffort).toBe("max");
+
+    await store.retrySingleQuestion(0, runConfig);
+    expect(send.mock.calls[1][0].reasoningEffort).toBe("high");
+
+    // 传入 glm-5.3 不支持的档位（如 medium）时仍回退到更低档位 low
+    store.setDotMatrixCustomEffort("medium");
+    await store.startTest(runConfig);
+    expect(send.mock.calls[2][0].reasoningEffort).toBe("low");
+    expect(store.candyHistoryList[0].reasoningEffort).toBe("low");
   });
 
   it("逐题保留点阵用量、阈值与原始回答，重试和重载不覆盖历史", async () => {

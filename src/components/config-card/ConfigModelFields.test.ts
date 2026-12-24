@@ -114,9 +114,54 @@ function findByClass(root: TestElement, className: string): TestElement | undefi
   return undefined;
 }
 
-describe("ConfigModelFields 强制锁定思考强度", () => {
+describe("ConfigModelFields 强制锁定与覆写思考强度", () => {
   it("锁定时展示目标档位、禁用下拉、拦截更新并在点击时通知", async () => {
     const onUpdateEffort = vi.fn();
+    const onUpdateOverride = vi.fn();
+    const onLockedClick = vi.fn();
+    const root = new TestElement("div");
+
+    const app = createTestRenderer().createApp({
+      render: () =>
+        Vue.h(ConfigModelFields, {
+          modelName: "gpt-6.3-astra",
+          apiFormat: "chat_completions",
+          reasoningEffort: "high",
+          baseUrl: "https://api.example.com",
+          apiKey: "sk-test",
+          disabled: false,
+          reasoningEffortOverride: "medium",
+          reasoningEffortLocked: true,
+          reasoningEffortHint: "点阵测试强制使用 medium，期间不可调整",
+          "onUpdate:reasoningEffort": onUpdateEffort,
+          "onUpdate:reasoningEffortOverride": onUpdateOverride,
+          onReasoningLockedClick: onLockedClick,
+        }),
+    });
+    app.mount(root);
+
+    const group = findByClass(root, "reasoning-select-group")!;
+    const select = findByClass(root, "custom-select-stub")!;
+
+    expect(String(group.props.class)).toContain("is-reasoning-locked");
+    expect(group.props.title).toBe("点阵测试强制使用 medium，期间不可调整");
+    expect(select.props["data-value"]).toBe("medium");
+    expect(select.props.disabled).toBe(true);
+
+    (group.props.onClick as () => void)();
+    expect(onLockedClick).toHaveBeenCalledTimes(1);
+
+    (select.props.onClick as () => void)();
+    expect(onUpdateEffort).not.toHaveBeenCalled();
+    expect(onUpdateOverride).not.toHaveBeenCalled();
+    expect(onLockedClick).toHaveBeenCalledTimes(2);
+
+    app.unmount();
+  });
+
+  it("未锁定但存在覆写时允许自定义并仅触发覆写更新事件", () => {
+    const onUpdateEffort = vi.fn();
+    const onUpdateOverride = vi.fn();
     const onLockedClick = vi.fn();
     const root = new TestElement("div");
 
@@ -129,9 +174,11 @@ describe("ConfigModelFields 强制锁定思考强度", () => {
           baseUrl: "https://api.example.com",
           apiKey: "sk-test",
           disabled: false,
-          forcedReasoningEffort: "low",
-          reasoningEffortLockMessage: "glm-5.3 不支持 medium，已降级为 low 且不可调整",
+          reasoningEffortOverride: "low",
+          reasoningEffortLocked: false,
+          reasoningEffortHint: "glm-5.3 不支持 medium，已选为 low，可自定义调整",
           "onUpdate:reasoningEffort": onUpdateEffort,
+          "onUpdate:reasoningEffortOverride": onUpdateOverride,
           onReasoningLockedClick: onLockedClick,
         }),
     });
@@ -140,17 +187,17 @@ describe("ConfigModelFields 强制锁定思考强度", () => {
     const group = findByClass(root, "reasoning-select-group")!;
     const select = findByClass(root, "custom-select-stub")!;
 
-    expect(String(group.props.class)).toContain("is-reasoning-locked");
-    expect(group.props.title).toBe("glm-5.3 不支持 medium，已降级为 low 且不可调整");
+    expect(String(group.props.class)).not.toContain("is-reasoning-locked");
+    expect(group.props.title).toBe("glm-5.3 不支持 medium，已选为 low，可自定义调整");
     expect(select.props["data-value"]).toBe("low");
-    expect(select.props.disabled).toBe(true);
+    expect(select.props.disabled).toBe(false);
 
     (group.props.onClick as () => void)();
-    expect(onLockedClick).toHaveBeenCalledTimes(1);
+    expect(onLockedClick).not.toHaveBeenCalled();
 
     (select.props.onClick as () => void)();
+    expect(onUpdateOverride).toHaveBeenCalledWith("high");
     expect(onUpdateEffort).not.toHaveBeenCalled();
-    expect(onLockedClick).toHaveBeenCalledTimes(2);
 
     app.unmount();
   });

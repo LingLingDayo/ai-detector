@@ -1,5 +1,6 @@
 import type { CandyChallenge, CandyTemplate } from "../types";
 import {
+  getSupportedReasoningEfforts,
   resolveReasoningEffortAtMost,
   type ReasoningEffortLevel,
 } from "./modelReasoningRules";
@@ -52,7 +53,23 @@ export function candyTemplateLabel(template: CandyTemplate = "candy"): string {
   return CANDY_TEMPLATES[template]?.label ?? "未知模板";
 }
 
-export function resolveDotMatrixReasoningEffort(modelName?: string): ReasoningEffortLevel {
+export function supportsDotMatrixTargetEffort(modelName?: string): boolean {
+  return getSupportedReasoningEfforts(modelName).includes(DOT_MATRIX_REASONING_EFFORT);
+}
+
+export function resolveDotMatrixReasoningEffort(
+  modelName?: string,
+  customEffort?: string
+): ReasoningEffortLevel {
+  if (supportsDotMatrixTargetEffort(modelName)) {
+    return DOT_MATRIX_REASONING_EFFORT;
+  }
+  if (
+    customEffort &&
+    getSupportedReasoningEfforts(modelName).includes(customEffort as ReasoningEffortLevel)
+  ) {
+    return customEffort as ReasoningEffortLevel;
+  }
   return resolveReasoningEffortAtMost(modelName, DOT_MATRIX_REASONING_EFFORT);
 }
 
@@ -60,9 +77,9 @@ export function formatDotMatrixReasoningNotice(
   effort: ReasoningEffortLevel,
   modelName?: string
 ): string {
-  if (effort === DOT_MATRIX_REASONING_EFFORT) {
-    return `点阵测试强制使用 ${effort}，期间不可调整`;
+  if (supportsDotMatrixTargetEffort(modelName)) {
+    return `点阵测试强制使用 ${DOT_MATRIX_REASONING_EFFORT}，期间不可调整`;
   }
   const modelLabel = modelName?.trim() || "当前模型";
-  return `${modelLabel} 不支持 ${DOT_MATRIX_REASONING_EFFORT}，已降级为 ${effort} 且不可调整`;
+  return `${modelLabel} 不支持 ${DOT_MATRIX_REASONING_EFFORT}，已选为 ${effort}，可自定义调整`;
 }

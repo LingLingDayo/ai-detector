@@ -20,9 +20,9 @@ import { useToast } from "../composables/useToast";
 import { formatDurationMs } from "../utils/connectionMetrics";
 import { getModelRoutingStatus } from "../utils/modelRouting";
 import {
-  DOT_MATRIX_REASONING_EFFORT,
   formatDotMatrixReasoningNotice,
   resolveDotMatrixReasoningEffort,
+  supportsDotMatrixTargetEffort,
 } from "../data/candyTemplates";
 import type { ReasoningEffortLevel } from "../constants";
 
@@ -109,35 +109,39 @@ const currentConnectionMode = computed(() => connectionStore.connectionMode);
 const isDotMatrixActive = computed(
   () => currentActiveMode.value === "candy" && candyStore.selectedTemplate === "dot_matrix"
 );
-const forcedReasoningEffort = computed(() =>
+const isDotMatrixReasoningLocked = computed(
+  () => isDotMatrixActive.value && supportsDotMatrixTargetEffort(activeConfig.value.modelName)
+);
+const dotMatrixReasoningEffort = computed(() =>
   isDotMatrixActive.value
-    ? resolveDotMatrixReasoningEffort(activeConfig.value.modelName)
+    ? resolveDotMatrixReasoningEffort(activeConfig.value.modelName, candyStore.dotMatrixCustomEffort)
     : undefined
 );
-const reasoningEffortLockMessage = computed(() =>
-  forcedReasoningEffort.value
-    ? formatDotMatrixReasoningNotice(forcedReasoningEffort.value, activeConfig.value.modelName)
+const reasoningEffortHint = computed(() =>
+  dotMatrixReasoningEffort.value
+    ? formatDotMatrixReasoningNotice(dotMatrixReasoningEffort.value, activeConfig.value.modelName)
     : ""
 );
 
-function showDotMatrixReasoningToast(effort: ReasoningEffortLevel): void {
+function showDotMatrixReasoningToast(effort: ReasoningEffortLevel, modelName?: string): void {
+  const isForced = supportsDotMatrixTargetEffort(modelName);
+  const isCustom = !isForced && effort === candyStore.dotMatrixCustomEffort;
   showToast({
     type: "info",
-    title:
-      effort === DOT_MATRIX_REASONING_EFFORT
-        ? `已切换思考强度为 ${effort}`
-        : `已降级思考强度为 ${effort}`,
-    message: formatDotMatrixReasoningNotice(effort, activeConfig.value.modelName),
+    title: isForced || isCustom
+      ? `已切换思考强度为 ${effort}`
+      : `已降级思考强度为 ${effort}`,
+    message: formatDotMatrixReasoningNotice(effort, modelName),
     duration: 3500,
   });
 }
 
 function handleLockedReasoningClick(): void {
-  if (!forcedReasoningEffort.value) return;
+  if (!isDotMatrixReasoningLocked.value) return;
   showToast({
     type: "warning",
     title: "点阵测试不可调整思考强度",
-    message: reasoningEffortLockMessage.value,
+    message: reasoningEffortHint.value,
     duration: 3000,
   });
 }
@@ -146,17 +150,19 @@ watch(
   [isDotMatrixActive, () => activeConfig.value.modelName],
   ([active, newModel], [wasActive, oldModel]) => {
     if (!active) return;
-    const effort = resolveDotMatrixReasoningEffort(newModel);
     if (!wasActive) {
+      const effort = resolveDotMatrixReasoningEffort(newModel, candyStore.dotMatrixCustomEffort);
       if (activeConfig.value.reasoningEffort !== effort) {
-        showDotMatrixReasoningToast(effort);
+        showDotMatrixReasoningToast(effort, newModel);
       }
       return;
     }
     if (newModel !== oldModel) {
-      const prevEffort = resolveDotMatrixReasoningEffort(oldModel);
+      const prevEffort = resolveDotMatrixReasoningEffort(oldModel, candyStore.dotMatrixCustomEffort);
+      candyStore.setDotMatrixCustomEffort(undefined);
+      const effort = resolveDotMatrixReasoningEffort(newModel);
       if (effort !== prevEffort) {
-        showDotMatrixReasoningToast(effort);
+        showDotMatrixReasoningToast(effort, newModel);
       }
     }
   }
@@ -444,8 +450,10 @@ defineExpose({
         :base-url="activeConfig.baseUrl"
         :api-key="activeConfig.apiKey"
         :disabled="isCurrentRunning"
-        :forced-reasoning-effort="forcedReasoningEffort"
-        :reasoning-effort-lock-message="reasoningEffortLockMessage"
+        :reasoning-effort-override="dotMatrixReasoningEffort"
+        :reasoning-effort-locked="isDotMatrixReasoningLocked"
+        :reasoning-effort-hint="reasoningEffortHint"
+        @update:reasoning-effort-override="candyStore.setDotMatrixCustomEffort($event)"
         @reasoning-locked-click="handleLockedReasoningClick"
       />
 

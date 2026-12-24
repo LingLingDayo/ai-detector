@@ -55,7 +55,7 @@ export async function executeSingleCandy(
 
   const effectiveReasoningEffort =
     challenge.template === "dot_matrix"
-      ? resolveDotMatrixReasoningEffort(model)
+      ? resolveDotMatrixReasoningEffort(model, reasoningEffort)
       : reasoningEffort;
 
   // 仅针对接口请求异常或空响应进行重试；若模型返回了非空文本但算错答案，直接记录其真实错误答案，不重复刷题

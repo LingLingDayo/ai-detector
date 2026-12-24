@@ -73,6 +73,11 @@ export const useCandyTestStore = defineStore("candyTest", () => {
   const currentChallenges = ref<CandyChallenge[]>(createChallenges("candy", 3));
   const selectedTemplate = computed(() => currentChallenges.value[0].template ?? "candy");
   const totalCount = computed(() => currentChallenges.value.length);
+  const dotMatrixCustomEffort = ref<string | undefined>(undefined);
+
+  function setDotMatrixCustomEffort(effort?: string): void {
+    dotMatrixCustomEffort.value = effort;
+  }
   const introDesc = computed(() => {
     const rule = candyPassRule(totalCount.value);
     if (selectedTemplate.value === "candy") return `随机生成 ${totalCount.value} 道糖果题 · ${rule}`;
@@ -358,7 +363,7 @@ export const useCandyTestStore = defineStore("candyTest", () => {
       lastUsedConfig?.reasoningEffort;
     const reasoningEffort =
       template === "dot_matrix"
-        ? resolveDotMatrixReasoningEffort(model)
+        ? resolveDotMatrixReasoningEffort(model, dotMatrixCustomEffort.value)
         : rawReasoningEffort;
     const isStream =
       (config?.stream ?? candyConfig.stream ?? lastUsedConfig?.stream) !== false;
@@ -586,6 +591,8 @@ export const useCandyTestStore = defineStore("candyTest", () => {
     completedCount,
     totalCount,
     selectedTemplate,
+    dotMatrixCustomEffort,
+    setDotMatrixCustomEffort,
     setQuestionCount,
     setTemplate,
     statusTitle,
