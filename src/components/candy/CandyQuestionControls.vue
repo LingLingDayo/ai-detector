@@ -47,14 +47,22 @@ const countOptions = [
   color: var(--text-secondary);
 
   .template-select {
-    width: 94px;
+    width: 68px;
 
     :deep(.custom-select-trigger) {
       height: 29px;
+      padding: 0 8px;
+      gap: 4px;
       font-size: 12px;
     }
 
+    :deep(.custom-select-options-list) {
+      padding: 3px;
+    }
+
     :deep(.custom-select-option) {
+      padding: 5px 5px;
+      gap: 4px;
       font-size: 12px;
     }
   }
