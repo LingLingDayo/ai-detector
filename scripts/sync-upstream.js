@@ -5,17 +5,50 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
-const dataDir = path.resolve(rootDir, "src/data");
-const useProbeTestFile = path.resolve(rootDir, "src/composables/useProbeTest.ts");
 const storeProbeTestFile = path.resolve(rootDir, "src/stores/probeTest.ts");
 
 // 默认配置
 export const DEFAULT_REPO = "xqy2006/ModelTrace";
 export const DEFAULT_BRANCH = "main";
+export const UNIFIED_BANK_SCHEMA = "absolute-dominance-v6-bank";
+export const V6_PORTABLE_SCHEMA = "absolute_dominance_v6.portable.1";
+export const REQUIRED_SCORER_EXPORTS = [
+  "export const OPERATING_POINTS",
+  "export function parseNumbers",
+  "export function countNumbers",
+  "export function evaluateSelectiveDecision",
+  "export function analyzeGlobalOutputs",
+];
+
 export const FILES_TO_SYNC = [
-  { remote: "data/unified_bank.json", local: "unified_bank.json", required: true },
-  { remote: "data/claude_bank.json", local: "claude_bank.json", required: false },
-  { remote: "data/gpt_bank.json", local: "gpt_bank.json", required: false },
+  {
+    remote: "data/unified_bank.json",
+    local: "unified_bank.json",
+    destDir: "src/data",
+    required: true,
+    kind: "unified_bank",
+  },
+  {
+    remote: "data/claude_bank.json",
+    local: "claude_bank.json",
+    destDir: "src/data",
+    required: false,
+    kind: "bank",
+  },
+  {
+    remote: "data/gpt_bank.json",
+    local: "gpt_bank.json",
+    destDir: "src/data",
+    required: false,
+    kind: "bank",
+  },
+  {
+    remote: "static/fingerprint-core.js",
+    local: "fingerprintCore.js",
+    destDir: "src/utils",
+    required: true,
+    kind: "scorer",
+  },
 ];
 
 // 终端颜色配置
@@ -76,21 +109,263 @@ export function compareBankModels(oldModels = [], newModels = []) {
   };
 }
 
+function isPlainObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isNonEmptyString(value) {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+function isFiniteNumber(value) {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function isPositiveFiniteNumberLike(value) {
+  if (typeof value === "number") {
+    return Number.isFinite(value) && value > 0;
+  }
+  if (typeof value === "string" && value.trim().length > 0) {
+    const num = Number(value);
+    return Number.isFinite(num) && num > 0;
+  }
+  return false;
+}
+
+function isTensorField(value) {
+  if (typeof value === "string") return value.length > 0;
+  if (isPlainObject(value) && typeof value.f32 === "string") return value.f32.length > 0;
+  return false;
+}
+
+function isQuantizedMatrix(value) {
+  if (!isPlainObject(value)) return false;
+  if (!Array.isArray(value.shape) || value.shape.length !== 2) return false;
+  if (!isFiniteNumber(value.shape[0]) || !isFiniteNumber(value.shape[1])) return false;
+  if (typeof value.scales !== "string" || typeof value.data !== "string") return false;
+  return true;
+}
+
 /**
- * 校验 unified_bank.json 结构合法性
+ * 校验 v6 指纹库 JSON 结构合法性
  */
 export function validateBank(bankObj) {
-  if (!bankObj || typeof bankObj !== "object") {
+  if (!isPlainObject(bankObj)) {
     throw new Error("指纹库内容不是有效的 JSON 对象");
+  }
+  if (bankObj.schema !== UNIFIED_BANK_SCHEMA) {
+    throw new Error(`指纹库 schema 不兼容，期望 ${UNIFIED_BANK_SCHEMA}`);
+  }
+  if (!isNonEmptyString(bankObj.built_at)) {
+    throw new Error("指纹库缺少有效的 built_at 构建时间");
   }
   if (!Array.isArray(bankObj.models) || bankObj.models.length === 0) {
     throw new Error("指纹库中未找到有效的 models 列表");
   }
-  if (!bankObj.calibration || typeof bankObj.calibration !== "object") {
+
+  const modelIds = new Set();
+  for (let i = 0; i < bankObj.models.length; i += 1) {
+    const model = bankObj.models[i];
+    if (!isPlainObject(model) || !isNonEmptyString(model.id)) {
+      throw new Error(`models[${i}] 缺少有效的 id`);
+    }
+    if (modelIds.has(model.id)) {
+      throw new Error(`models 中存在重复的模型 id: ${model.id}`);
+    }
+    modelIds.add(model.id);
+    if (!Array.isArray(model.counts)) {
+      throw new Error(`models[${i}] (${model.id}) 缺少有效的 counts 数组`);
+    }
+  }
+
+  if (!isPlainObject(bankObj.calibration)) {
     throw new Error("指纹库缺少 calibration 校准数据");
   }
-  if (!bankObj.robust || typeof bankObj.robust !== "object") {
-    throw new Error("指纹库缺少 robust 稳健特征数据");
+  for (const key of ["1", "2", "3"]) {
+    const entry = bankObj.calibration[key];
+    if (!isPlainObject(entry)) {
+      throw new Error(`calibration 缺少 "${key}" 校准配置`);
+    }
+    if (!isPositiveFiniteNumberLike(entry.beta)) {
+      throw new Error(`calibration["${key}"].beta 不是有效的正数`);
+    }
+    if (
+      entry.cv_accuracy !== undefined &&
+      entry.cv_accuracy !== null &&
+      !isFiniteNumber(entry.cv_accuracy)
+    ) {
+      throw new Error(`calibration["${key}"].cv_accuracy 必须为数字或 null`);
+    }
+  }
+
+  const portable = bankObj.v6_portable;
+  if (!isPlainObject(portable)) {
+    throw new Error("指纹库缺少 v6_portable 推理参数");
+  }
+  if (portable.schema !== V6_PORTABLE_SCHEMA) {
+    throw new Error(`v6_portable.schema 不兼容，期望 ${V6_PORTABLE_SCHEMA}`);
+  }
+  if (
+    typeof portable.M !== "number" ||
+    !Number.isInteger(portable.M) ||
+    portable.M !== bankObj.models.length
+  ) {
+    throw new Error("v6_portable.M 必须与 models.length 一致");
+  }
+
+  if (
+    !Array.isArray(portable.present_sources) ||
+    portable.present_sources.length !== portable.M
+  ) {
+    throw new Error("v6_portable.present_sources 长度必须与 M 一致");
+  }
+  const sourceSet = new Set();
+  for (let i = 0; i < portable.present_sources.length; i += 1) {
+    const src = portable.present_sources[i];
+    if (!isNonEmptyString(src) || sourceSet.has(src)) {
+      throw new Error(`v6_portable.present_sources[${i}] 无效或重复`);
+    }
+    sourceSet.add(src);
+  }
+  for (const id of modelIds) {
+    if (!sourceSet.has(id)) {
+      throw new Error(`v6_portable.present_sources 缺少模型 id: ${id}`);
+    }
+  }
+
+  for (const key of [
+    "hazard",
+    "ar_b0",
+    "ar_a0",
+    "rv_coefs",
+    "rv_shared",
+    "theta_1",
+    "theta_3",
+  ]) {
+    if (!isTensorField(portable[key])) {
+      throw new Error(`v6_portable 缺少有效张量字段 ${key}`);
+    }
+  }
+
+  if (!isFiniteNumber(portable.tau_1) || !isFiniteNumber(portable.tau_3)) {
+    throw new Error("v6_portable 缺少有效的 tau_1 或 tau_3");
+  }
+  if (portable.tau_2 !== undefined && !isFiniteNumber(portable.tau_2)) {
+    throw new Error("v6_portable.tau_2 不是有效数字");
+  }
+
+  if (!isPlainObject(portable.psi_splines) || Object.keys(portable.psi_splines).length === 0) {
+    throw new Error("v6_portable.psi_splines 不能为空");
+  }
+  for (const [key, sp] of Object.entries(portable.psi_splines)) {
+    if (
+      !isPlainObject(sp) ||
+      !isFiniteNumber(sp.x_max) ||
+      !isTensorField(sp.y) ||
+      !isTensorField(sp.dy)
+    ) {
+      throw new Error(`v6_portable.psi_splines["${key}"] 结构无效`);
+    }
+  }
+
+  if (!Array.isArray(portable.pvs) || portable.pvs.length !== 5) {
+    throw new Error("v6_portable.pvs 必须为长度为 5 的数组");
+  }
+  for (let i = 0; i < portable.pvs.length; i += 1) {
+    const pv = portable.pvs[i];
+    if (!isPlainObject(pv)) {
+      throw new Error(`v6_portable.pvs[${i}] 不是有效对象`);
+    }
+    const hasQ = isQuantizedMatrix(pv.Q) || (isQuantizedMatrix(pv.Q1) && isQuantizedMatrix(pv.Q3));
+    if (
+      !hasQ ||
+      !isTensorField(pv.mu0) ||
+      !isTensorField(pv.sc) ||
+      !isTensorField(pv.u_cot) ||
+      !isFiniteNumber(pv.damp_c) ||
+      !isQuantizedMatrix(pv.W1) ||
+      !isTensorField(pv.b1) ||
+      !isFiniteNumber(pv.r1) ||
+      !isQuantizedMatrix(pv.W3) ||
+      !isTensorField(pv.b3) ||
+      !isFiniteNumber(pv.r3)
+    ) {
+      throw new Error(`v6_portable.pvs[${i}] 缺少必需字段`);
+    }
+  }
+
+  if (!Array.isArray(portable.vmfs) || portable.vmfs.length !== 6) {
+    throw new Error("v6_portable.vmfs 必须为长度为 6 的数组");
+  }
+  for (let i = 0; i < portable.vmfs.length; i += 1) {
+    const vm = portable.vmfs[i];
+    if (!isPlainObject(vm)) {
+      throw new Error(`v6_portable.vmfs[${i}] 不是有效对象`);
+    }
+    if (!isFiniteNumber(vm.r) || !Object.prototype.hasOwnProperty.call(portable.psi_splines, String(vm.r))) {
+      throw new Error(`v6_portable.vmfs[${i}].r (${String(vm.r)}) 缺少对应 psi_splines`);
+    }
+    if (
+      !isTensorField(vm.mu0) ||
+      !isTensorField(vm.sc) ||
+      !isQuantizedMatrix(vm.P_proj) ||
+      !isTensorField(vm.offset_sub) ||
+      !isTensorField(vm.M_unit_base) ||
+      !isTensorField(vm.kappa_c) ||
+      !isTensorField(vm.rho_c) ||
+      !isTensorField(vm.rho_sib) ||
+      !isTensorField(vm.eff_n) ||
+      !isPlainObject(vm.open_est)
+    ) {
+      throw new Error(`v6_portable.vmfs[${i}] 缺少必需字段`);
+    }
+  }
+
+  const kr = portable.kr_mm;
+  if (
+    !isPlainObject(kr) ||
+    !isFiniteNumber(kr.n_lm) ||
+    !isFiniteNumber(kr.bw) ||
+    !isTensorField(kr.mu) ||
+    !isTensorField(kr.sd) ||
+    !isQuantizedMatrix(kr.P_krr) ||
+    !isQuantizedMatrix(kr.Z_lm) ||
+    !isTensorField(kr.alpha_rbf) ||
+    !isTensorField(kr.alpha_lap) ||
+    !isQuantizedMatrix(kr.H_rbf) ||
+    !isQuantizedMatrix(kr.H_lap)
+  ) {
+    throw new Error("v6_portable.kr_mm 缺少必需字段");
+  }
+
+  const ref = portable.ref_et;
+  if (
+    !isPlainObject(ref) ||
+    !isTensorField(ref.mu_c) ||
+    !isTensorField(ref.sc_c) ||
+    !isTensorField(ref.mu_g) ||
+    !isTensorField(ref.sc_g) ||
+    !Array.isArray(ref.pairs)
+  ) {
+    throw new Error("v6_portable.ref_et 缺少必需字段");
+  }
+
+  const sb4 = portable.sref_b4;
+  if (!isPlainObject(sb4) || !Array.isArray(sb4.scalers) || !Array.isArray(sb4.pairs)) {
+    throw new Error("v6_portable.sref_b4 缺少必需字段");
+  }
+}
+
+/**
+ * 校验上游评分器脚本包含必需的 ESM 导出
+ */
+export function validateScorer(sourceText) {
+  if (typeof sourceText !== "string" || sourceText.trim().length === 0) {
+    throw new Error("评分器脚本内容为空");
+  }
+  const missing = REQUIRED_SCORER_EXPORTS.filter((token) => !sourceText.includes(token));
+  if (missing.length > 0) {
+    throw new Error(`评分器脚本缺少必需导出: ${missing.join(", ")}`);
   }
 }
 
@@ -132,6 +407,9 @@ export function compareBankFile(localRaw, remoteRaw, isUnifiedBank = false) {
       const modelsDiff = compareBankModels(localParsed?.models, remoteParsed?.models);
       const details = [];
 
+      if (localParsed?.schema !== remoteParsed?.schema) {
+        details.push(`schema: ${localParsed?.schema || "legacy"} -> ${remoteParsed?.schema || "unknown"}`);
+      }
       if (modelsDiff.added.length > 0) {
         details.push(`+ 新增模型 (${modelsDiff.added.length}): ${modelsDiff.added.join(", ")}`);
       }
@@ -164,18 +442,20 @@ export function compareBankFile(localRaw, remoteRaw, isUnifiedBank = false) {
   };
 }
 
+const FALLBACK_COUNT_REGEX = /(const\s+totalBankModelsCount\s*=\s*unifiedBank\?\.models\?\.length\s*\|\|\s*)(\d+);/;
+
 /**
  * 检查代码中的回退默认模型数量是否与目标数量一致
  */
-export function checkFallbackDiff(targetModelCount, files = [storeProbeTestFile, useProbeTestFile]) {
-  const regex = /(const\s+totalBankModelsCount\s*=\s*unifiedBank\?\.models\?\.length\s*\|\|\s*)(\d+);/;
+export function checkFallbackDiff(targetModelCount, files = [storeProbeTestFile]) {
   const diffs = [];
 
   for (const file of files) {
     if (!fs.existsSync(file)) continue;
     const content = fs.readFileSync(file, "utf-8");
-    const match = content.match(regex);
-    if (match && Number(match[2]) !== targetModelCount) {
+    const match = content.match(FALLBACK_COUNT_REGEX);
+    if (!match) continue;
+    if (Number(match[2]) !== targetModelCount) {
       diffs.push({
         file,
         fileName: path.basename(file),
@@ -188,22 +468,29 @@ export function checkFallbackDiff(targetModelCount, files = [storeProbeTestFile,
 }
 
 /**
- * 更新 fallback 默认模型数量
+ * 更新 fallback 默认模型数量；若文件已改为动态计算则安全跳过
  */
-export function updateProbeTestFallback(modelCount, files = [storeProbeTestFile, useProbeTestFile]) {
-  const regex = /(const\s+totalBankModelsCount\s*=\s*unifiedBank\?\.models\?\.length\s*\|\|\s*)\d+;/;
+export function updateProbeTestFallback(modelCount, files = [storeProbeTestFile]) {
+  const updatedFiles = [];
+  const skippedFiles = [];
 
   for (const file of files) {
     if (!fs.existsSync(file)) continue;
     const content = fs.readFileSync(file, "utf-8");
-    if (regex.test(content)) {
-      const updated = content.replace(regex, `$1${modelCount};`);
-      if (updated !== content) {
-        fs.writeFileSync(file, updated, "utf-8");
-        logSuccess(`已自动同步 ${colors.cyan}${path.basename(file)}${colors.reset} 默认模型数量为 ${colors.bold}${modelCount}${colors.reset}`);
-      }
+    if (!FALLBACK_COUNT_REGEX.test(content)) {
+      logInfo(`跳过 ${colors.cyan}${path.basename(file)}${colors.reset}: totalBankModelsCount 已动态计算，无需修改源码`);
+      skippedFiles.push(file);
+      continue;
+    }
+    const updated = content.replace(FALLBACK_COUNT_REGEX, `$1${modelCount};`);
+    if (updated !== content) {
+      fs.writeFileSync(file, updated, "utf-8");
+      logSuccess(`已自动同步 ${colors.cyan}${path.basename(file)}${colors.reset} 默认模型数量为 ${colors.bold}${modelCount}${colors.reset}`);
+      updatedFiles.push(file);
     }
   }
+
+  return { updatedFiles, skippedFiles };
 }
 
 /**
@@ -283,7 +570,7 @@ ${colors.bold}选项:${colors.reset}
   const branchArgIndex = args.indexOf("--branch");
   const branch = branchArgIndex !== -1 && args[branchArgIndex + 1] ? args[branchArgIndex + 1] : DEFAULT_BRANCH;
 
-  log(`\n${colors.bold}${colors.magenta}=== ModelTrace 上游指纹库快速同步工具 ===${colors.reset}`);
+  log(`\n${colors.bold}${colors.magenta}=== ModelTrace 上游指纹库与评分器同步工具 ===${colors.reset}`);
   logInfo(`目标仓库: ${colors.bold}${repo}${colors.reset} (${colors.cyan}${branch}${colors.reset})`);
   if (isDryRun) {
     logWarn(`当前处于 ${colors.bold}Dry-run (仅检查模式)${colors.reset}，不会修改任何本地文件`);
@@ -300,29 +587,32 @@ ${colors.bold}选项:${colors.reset}
   }
   log();
 
-  // 确保数据目录存在
-  if (!fs.existsSync(dataDir)) {
-    fs.mkdirSync(dataDir, { recursive: true });
-  }
-
-  // 2. 拉取并逐一比对指纹库文件
-  logInfo("正在拉取与比对指纹库数据...");
+  // 2. 拉取并逐一比对指纹库与评分器文件
+  logInfo("正在拉取与比对指纹库数据与评分器...");
   log();
 
   const comparisonResults = [];
   let unifiedModelCount = 0;
 
   for (const item of FILES_TO_SYNC) {
-    const localFilePath = path.resolve(dataDir, item.local);
-    logInfo(`正在比对 ${colors.cyan}${item.remote}${colors.reset} ...`);
+    const targetDir = path.resolve(rootDir, item.destDir);
+    if (!fs.existsSync(targetDir)) {
+      fs.mkdirSync(targetDir, { recursive: true });
+    }
+    const localFilePath = path.resolve(targetDir, item.local);
+    logInfo(`正在比对 ${colors.cyan}${item.remote}${colors.reset} -> ${colors.dim}${item.destDir}/${item.local}${colors.reset} ...`);
 
     try {
       const rawText = await fetchRemoteFile(item.remote, repo, branch);
-      const parsed = JSON.parse(rawText);
 
-      if (item.local === "unified_bank.json") {
+      if (item.kind === "scorer") {
+        validateScorer(rawText);
+      } else {
+        const parsed = JSON.parse(rawText);
         validateBank(parsed);
-        unifiedModelCount = parsed.models.length;
+        if (item.kind === "unified_bank") {
+          unifiedModelCount = parsed.models.length;
+        }
       }
 
       let localRaw = null;
@@ -334,12 +624,12 @@ ${colors.bold}选项:${colors.reset}
         }
       }
 
-      const diff = compareBankFile(localRaw, rawText, item.local === "unified_bank.json");
+      const diff = compareBankFile(localRaw, rawText, item.kind === "unified_bank");
 
       if (diff.status === "unchanged") {
         logSuccess(`${colors.bold}${item.local}${colors.reset}: ${colors.green}【完全一致】${colors.reset}${colors.dim}本地已是最新版本${colors.reset}`);
-        if (item.local === "unified_bank.json") {
-          log(`  ${colors.dim}本地与上游均包含 ${unifiedModelCount} 个模型，特征数据完全一致 (${diff.fileSizeKb} KB)${colors.reset}`);
+        if (item.kind === "unified_bank") {
+          log(`  ${colors.dim}本地与上游均包含 ${unifiedModelCount} 个模型，v6 特征数据完全一致 (${diff.fileSizeKb} KB)${colors.reset}`);
         } else {
           for (const line of diff.details) {
             log(`  ${colors.dim}${line}${colors.reset}`);
@@ -392,6 +682,12 @@ ${colors.bold}选项:${colors.reset}
       updateProbeTestFallback(unifiedModelCount);
     }
     log();
+  } else if (fs.existsSync(storeProbeTestFile)) {
+    const storeContent = fs.readFileSync(storeProbeTestFile, "utf-8");
+    if (!FALLBACK_COUNT_REGEX.test(storeContent)) {
+      logInfo(`跳过 ${colors.cyan}${path.basename(storeProbeTestFile)}${colors.reset}: totalBankModelsCount 已动态计算，无需修改源码`);
+      log();
+    }
   }
 
   // 4. 最终状态判定与汇总展示
@@ -401,12 +697,12 @@ ${colors.bold}选项:${colors.reset}
   if (isDryRun) {
     if (!hasChanges) {
       log(`${colors.bold}${colors.green}============================================================${colors.reset}`);
-      log(`${colors.bold}${colors.green}🎉 【无需更新】本地指纹库已是最新版本！${colors.reset}`);
-      log(`   所有指纹文件与上游仓库完全一致 (包含 ${colors.bold}${unifiedModelCount}${colors.reset} 个模型)，无需执行同步。`);
+      log(`${colors.bold}${colors.green}🎉 【无需更新】本地指纹库与评分器已是最新版本！${colors.reset}`);
+      log(`   所有文件与上游仓库完全一致 (包含 ${colors.bold}${unifiedModelCount}${colors.reset} 个模型)，无需执行同步。`);
       log(`${colors.bold}${colors.green}============================================================${colors.reset}`);
     } else {
       log(`${colors.bold}${colors.yellow}============================================================${colors.reset}`);
-      log(`${colors.bold}${colors.yellow}📢 【检测到更新】上游指纹库有新版本可用！${colors.reset}`);
+      log(`${colors.bold}${colors.yellow}📢 【检测到更新】上游指纹库或评分器有新版本可用！${colors.reset}`);
       log(`   待更新项目:`);
       for (const r of changedFiles) {
         const detailStr = r.diff.details[0] ? ` (${r.diff.details[0]})` : "";
@@ -416,19 +712,19 @@ ${colors.bold}选项:${colors.reset}
         log(`   • 源码默认模型计数: 将从 ${fallbackDiffs[0].current} 同步为 ${unifiedModelCount}`);
       }
       log();
-      log(`   👉 若需将最新指纹库写入本地，请运行:`);
+      log(`   👉 若需将最新文件写入本地，请运行:`);
       log(`      ${colors.bold}${colors.cyan}npm run sync${colors.reset}`);
       log(`${colors.bold}${colors.yellow}============================================================${colors.reset}`);
     }
   } else {
     if (!hasChanges) {
       log(`${colors.bold}${colors.green}============================================================${colors.reset}`);
-      log(`${colors.bold}${colors.green}✔ 【已是最新】本地指纹库与上游完全一致，未进行任何覆写。${colors.reset}`);
+      log(`${colors.bold}${colors.green}✔ 【已是最新】本地指纹库与评分器与上游完全一致，未进行任何覆写。${colors.reset}`);
       log(`   当前指纹库共包含 ${colors.bold}${unifiedModelCount}${colors.reset} 个模型。`);
       log(`${colors.bold}${colors.green}============================================================${colors.reset}`);
     } else {
       log(`${colors.bold}${colors.green}============================================================${colors.reset}`);
-      log(`${colors.bold}${colors.green}✔ 【同步完成】已成功更新本地指纹库！${colors.reset}`);
+      log(`${colors.bold}${colors.green}✔ 【同步完成】已成功更新本地指纹库与评分器！${colors.reset}`);
       log(`   已更新 ${colors.bold}${changedFiles.length}${colors.reset} 个文件，当前指纹库共包含 ${colors.bold}${unifiedModelCount}${colors.reset} 个模型。`);
       log(`${colors.bold}${colors.green}============================================================${colors.reset}`);
     }

@@ -9,6 +9,7 @@ import * as clipboardComposable from "../../composables/useClipboard";
 import * as toastComposable from "../../composables/useToast";
 import * as pelicanFormatters from "../../utils/pelicanFormatters";
 import * as connectionMetrics from "../../utils/connectionMetrics";
+import * as probeEvaluation from "../../utils/probeEvaluation";
 import { useToastStore } from "../../stores/toast";
 import type { PelicanHistoryItem, ProbeHistoryItem } from "../../types";
 
@@ -25,6 +26,7 @@ const dependencies: Record<string, unknown> = {
   "../../composables/useToast": toastComposable,
   "../../utils/pelicanFormatters": pelicanFormatters,
   "../../utils/connectionMetrics": connectionMetrics,
+  "../../utils/probeEvaluation": probeEvaluation,
 };
 new Function("require", "module", "exports", output)(
   (name: string) => dependencies[name],
@@ -59,6 +61,10 @@ class TestElement {
       if (found) return found;
     }
     return null;
+  }
+
+  getTextContent(): string {
+    return this.text + this.children.map((child) => child.getTextContent()).join("");
   }
 }
 
@@ -264,5 +270,130 @@ describe("历史详情浮层提示词点击复制", () => {
     itemRef.value = createPelicanItem({ id: "p-2", prompt: "Prompt B" });
     await Vue.nextTick();
     expect(String(root.findClass("copyable-value")!.props.class)).not.toContain("is-copied");
+  });
+});
+
+describe("历史详情浮层探测记录 v6 开放集展示", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    toastStore = useToastStore();
+  });
+
+  afterEach(() => {
+    app?.unmount();
+    app = undefined;
+    toastStore.$dispose();
+  });
+
+  it("旧版无 decision 历史记录保持闭集判定模型展示", () => {
+    mountPopover(createProbeItem());
+    const text = root.getTextContent();
+
+    expect(text).toContain("判定模型");
+    expect(text).toContain("GPT-4o (95.0%)");
+    expect(text).toContain("模型家族");
+    expect(root.findClass("winner-highlight")).not.toBeNull();
+    expect(root.findClass("rejected-highlight")).toBeNull();
+  });
+
+  it("v6 拒判记录展示暂不归因、库内首选与未知来源且隐藏家族", () => {
+    const rejectedProbe: ProbeHistoryItem = {
+      ...createProbeItem(),
+      prediction: "gpt-6.3-astra",
+      predictionName: "GPT-6.3 Astra",
+      probability: 0.41,
+      familyPredictionName: "GPT",
+      fullAnalysis: {
+        prediction: "gpt-6.3-astra",
+        prediction_name: "GPT-6.3 Astra",
+        probability: 0.41,
+        used_outputs: 3,
+        results: [
+          {
+            model: "gpt-6.3-astra",
+            display_name: "GPT-6.3 Astra",
+            probability: 0.41,
+            profile_similarity: 0.8,
+            score: 1.1,
+            family: "gpt",
+            family_name: "GPT",
+          },
+        ],
+        diagnostics: [],
+        calibration: { queries: "3", beta: 1, cv_accuracy: null },
+        family_prediction: "gpt",
+        family_prediction_name: "GPT",
+        family_probability: 0.65,
+        family_probabilities: [],
+        method: "Absolute-Dominance v6",
+        decision: "reject",
+        accepted_model: null,
+        accepted_model_name: "拒绝归因（未达显著优势阈值）",
+        reject_reason_zh: "首选概率约为 41.0%，未达到 46%",
+        unknown_probability: 0.35,
+        known_total_probability: 0.65,
+      },
+    };
+    mountPopover(rejectedProbe);
+    const text = root.getTextContent();
+
+    expect(text).toContain("归因结论");
+    expect(text).toContain("暂不归因");
+    expect(text).toContain("库内首选");
+    expect(text).toContain("GPT-6.3 Astra (41.0%)");
+    expect(text).toContain("未知来源");
+    expect(text).toContain("35.0%");
+    expect(text).not.toContain("模型家族");
+    expect(root.findClass("rejected-highlight")).not.toBeNull();
+    expect(root.findClass("winner-highlight")).toBeNull();
+  });
+
+  it("v6 采纳记录展示归因结论、未知来源概率与模型家族", () => {
+    const acceptedProbe: ProbeHistoryItem = {
+      ...createProbeItem(),
+      prediction: "gpt-6.3-astra",
+      predictionName: "GPT-6.3 Astra",
+      probability: 0.72,
+      familyPredictionName: "GPT",
+      fullAnalysis: {
+        prediction: "gpt-6.3-astra",
+        prediction_name: "GPT-6.3 Astra",
+        probability: 0.72,
+        used_outputs: 3,
+        results: [
+          {
+            model: "gpt-6.3-astra",
+            display_name: "GPT-6.3 Astra",
+            probability: 0.72,
+            profile_similarity: 0.88,
+            score: 1.9,
+            family: "gpt",
+            family_name: "GPT",
+          },
+        ],
+        diagnostics: [],
+        calibration: { queries: "3", beta: 1, cv_accuracy: null },
+        family_prediction: "gpt",
+        family_prediction_name: "GPT",
+        family_probability: 0.84,
+        family_probabilities: [],
+        method: "Absolute-Dominance v6",
+        decision: "accept",
+        accepted_model: "gpt-6.3-astra",
+        accepted_model_name: "GPT-6.3 Astra",
+        unknown_probability: 0.16,
+        known_total_probability: 0.84,
+      },
+    };
+    mountPopover(acceptedProbe);
+    const text = root.getTextContent();
+
+    expect(text).toContain("归因结论");
+    expect(text).toContain("GPT-6.3 Astra (72.0%)");
+    expect(text).toContain("未知来源");
+    expect(text).toContain("16.0%");
+    expect(text).toContain("模型家族");
+    expect(root.findClass("winner-highlight")).not.toBeNull();
+    expect(root.findClass("rejected-highlight")).toBeNull();
   });
 });

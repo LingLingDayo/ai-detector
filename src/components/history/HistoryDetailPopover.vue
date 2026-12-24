@@ -5,6 +5,7 @@ import type {
   PelicanHistoryItem,
   ProbeHistoryItem,
 } from "../../types";
+import type { GlobalAnalysisResult } from "../../utils/fingerprint";
 import {
   formatReasoningEffort,
   formatHistoryTime,
@@ -12,6 +13,11 @@ import {
 import { formatDurationMs } from "../../utils/connectionMetrics";
 import { candyVerdict, candyStepVerdict } from "../../utils/candyEvaluation";
 import { candyUsage } from "../../utils/candyFormatters";
+import {
+  describeProbeDecision,
+  formatProbePercent,
+  type ProbeDecisionView,
+} from "../../utils/probeEvaluation";
 import { useClipboard } from "../../composables/useClipboard";
 import { useToast } from "../../composables/useToast";
 
@@ -49,6 +55,19 @@ function formatProb(prob: number | undefined): string {
   if (prob === undefined || isNaN(prob)) return "0.0%";
   return `${(prob * 100).toFixed(1)}%`;
 }
+
+const probeDecision = computed<ProbeDecisionView | null>(() => {
+  if (!isProbeItem(props.item)) return null;
+  const raw = props.item.fullAnalysis;
+  if (!raw || typeof raw !== "object" || !("prediction" in raw) || !("results" in raw)) {
+    return null;
+  }
+  return describeProbeDecision(raw as GlobalAnalysisResult);
+});
+
+const isProbeRejected = computed(() =>
+  Boolean(probeDecision.value?.isV6 && !probeDecision.value.accepted)
+);
 
 const {
   copied: promptCopied,
@@ -152,17 +171,48 @@ async function handleCopyPrompt(prompt: string): Promise<void> {
         </button>
       </div>
 
-      <!-- 探测模式特有字段：判定模型 -->
-      <div v-if="isProbeItem(item)" class="popover-item">
-        <span class="item-label">判定模型</span>
-        <span class="item-value winner-highlight">
-          {{ item.predictionName }} ({{ formatProb(item.probability) }})
-        </span>
-      </div>
+      <!-- 探测模式特有字段：归因结论 / 判定模型 -->
+      <template v-if="isProbeItem(item)">
+        <div v-if="probeDecision?.isV6 && !probeDecision.accepted" class="popover-item">
+          <span class="item-label">归因结论</span>
+          <span class="item-value rejected-highlight">
+            暂不归因
+          </span>
+        </div>
+        <div v-else-if="probeDecision?.isV6" class="popover-item">
+          <span class="item-label">归因结论</span>
+          <span class="item-value winner-highlight">
+            {{ probeDecision.conclusionTitle }} ({{ formatProb(probeDecision.topProbability) }})
+          </span>
+        </div>
+        <div v-else class="popover-item">
+          <span class="item-label">判定模型</span>
+          <span class="item-value winner-highlight">
+            {{ item.predictionName }} ({{ formatProb(item.probability) }})
+          </span>
+        </div>
+
+        <div v-if="isProbeRejected && probeDecision" class="popover-item">
+          <span class="item-label">库内首选</span>
+          <span class="item-value">
+            {{ probeDecision.topModelName }} ({{ formatProb(probeDecision.topProbability) }})
+          </span>
+        </div>
+
+        <div
+          v-if="probeDecision?.isV6 && probeDecision.unknownProbability !== null"
+          class="popover-item"
+        >
+          <span class="item-label">未知来源</span>
+          <span class="item-value" :class="{ 'rejected-highlight': isProbeRejected }">
+            {{ formatProbePercent(probeDecision.unknownProbability) }}
+          </span>
+        </div>
+      </template>
 
       <!-- 探测模式特有字段：模型家族 -->
       <div
-        v-if="isProbeItem(item) && item.familyPredictionName"
+        v-if="isProbeItem(item) && !isProbeRejected && item.familyPredictionName"
         class="popover-item"
       >
         <span class="item-label">模型家族</span>
@@ -354,6 +404,13 @@ async function handleCopyPrompt(prompt: string): Promise<void> {
 
       &.winner-highlight {
         color: var(--success-text);
+        font-weight: 600;
+        user-select: text;
+        cursor: text;
+      }
+
+      &.rejected-highlight {
+        color: var(--warning-text);
         font-weight: 600;
         user-select: text;
         cursor: text;

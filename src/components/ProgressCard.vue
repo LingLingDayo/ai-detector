@@ -4,6 +4,16 @@ import { RefreshCw } from "@lucide/vue";
 import type { ProbeStepItem, StatusAlertInfo } from "../types";
 import ProbeDetailModal from "./ProbeDetailModal.vue";
 import { candyTemplateLabel } from "../data/candyTemplates";
+import { formatBankBuiltDate } from "../utils/probeEvaluation";
+import { useProbeTestStore } from "../stores";
+
+interface FingerprintUpdatePreview {
+  builtAt: string;
+  modelCount: number;
+  addedModels: string[];
+  removedModels: string[];
+  sourceUrl?: string;
+}
 
 const props = withDefaults(
   defineProps<{
@@ -19,6 +29,7 @@ const props = withDefaults(
     hasStarted?: boolean;
     hasFingerprintUpdate?: boolean;
     isUpdatingFingerprint?: boolean;
+    fingerprintUpdateInfo?: FingerprintUpdatePreview | null;
     detailModalOpen?: boolean;
     detailModalIndex?: number;
     modalTitle?: string;
@@ -30,6 +41,7 @@ const props = withDefaults(
     hasStarted: false,
     hasFingerprintUpdate: false,
     isUpdatingFingerprint: false,
+    fingerprintUpdateInfo: undefined,
     detailModalOpen: undefined,
     detailModalIndex: undefined,
     modalTitle: undefined,
@@ -54,8 +66,39 @@ const alertLines = computed<string[]>(() => {
     .filter(Boolean);
 });
 
-import { useProbeTestStore } from "../stores";
 const probeStore = useProbeTestStore();
+
+const resolvedUpdateInfo = computed<FingerprintUpdatePreview | null>(() => {
+  if (props.fingerprintUpdateInfo !== undefined) {
+    return props.fingerprintUpdateInfo;
+  }
+  return probeStore.fingerprintUpdateInfo ?? null;
+});
+
+const updateDeltaBadge = computed<string>(() => {
+  const info = resolvedUpdateInfo.value;
+  if (!info || info.addedModels.length === 0) return "";
+  return `+${info.addedModels.length}`;
+});
+
+const updateButtonTitle = computed<string>(() => {
+  if (props.isUpdatingFingerprint) return "正在同步指纹库…";
+  const info = resolvedUpdateInfo.value;
+  if (!info) return "检测到上游指纹题库有更新，点击立即同步";
+  const parts = [`上游指纹库更新`];
+  const dateText = formatBankBuiltDate(info.builtAt);
+  if (dateText) parts.push(dateText);
+  parts.push(`${info.modelCount} 个模型`);
+  if (info.addedModels.length > 0) {
+    const preview = info.addedModels.slice(0, 5).join("、");
+    const suffix = info.addedModels.length > 5 ? " 等" : "";
+    parts.push(`新增 ${info.addedModels.length}: ${preview}${suffix}`);
+  }
+  if (info.removedModels.length > 0) {
+    parts.push(`移除 ${info.removedModels.length}`);
+  }
+  return parts.join(" · ");
+});
 
 const resolvedModalOpen = computed(() =>
   props.detailModalOpen !== undefined ? props.detailModalOpen : probeStore.isDetailModalOpen
@@ -103,13 +146,13 @@ function closeDetail(): void {
       </div>
 
       <div class="progress-header-right">
-        <!-- 更新指纹库按钮（文案仅为“更新”） -->
+        <!-- 更新指纹库按钮 -->
         <button
           v-if="hasFingerprintUpdate"
           type="button"
           class="btn-update-fingerprint"
           :disabled="isUpdatingFingerprint || isRunning"
-          title="检测到上游指纹题库有更新，点击立即同步"
+          :title="updateButtonTitle"
           @click="emit('updateFingerprint')"
         >
           <RefreshCw
@@ -117,7 +160,13 @@ function closeDetail(): void {
             :size="11"
             class="update-spin"
           />
-          <span>更新</span>
+          <span>{{ isUpdatingFingerprint ? "更新中" : "更新" }}</span>
+          <span
+            v-if="!isUpdatingFingerprint && updateDeltaBadge"
+            class="update-delta-badge"
+          >
+            {{ updateDeltaBadge }}
+          </span>
         </button>
 
         <div v-if="hasStarted" class="progress-numeric">
@@ -317,15 +366,28 @@ function closeDetail(): void {
         line-height: 1;
         font-family: inherit;
 
-        svg {
+        :deep(svg) {
           display: block;
           flex-shrink: 0;
+        }
+
+        .update-delta-badge {
+          display: inline-flex;
+          align-items: center;
+          height: 15px;
+          padding: 0 4px;
+          border-radius: 9999px;
+          font-size: 10px;
+          font-weight: 600;
+          line-height: 1;
+          background: var(--overlay-strong);
+          color: var(--accent-text-soft);
         }
 
         &:hover:not(:disabled) {
           background: linear-gradient(135deg, rgba(var(--accent-rgb), 0.42), rgba(168, 85, 247, 0.32));
           border-color: rgba(165, 180, 252, 0.85);
-          color: #ffffff;
+          color: var(--text-strong);
           box-shadow: 0 0 14px rgba(var(--accent-rgb), 0.45);
           transform: translateY(-1px);
         }

@@ -1,9 +1,14 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import { Copy, Check, Info } from "@lucide/vue";
 import type { GlobalAnalysisResult } from "../utils/fingerprint";
 import type { ProbeHistoryItem } from "../types";
 import { useClipboard } from "../composables/useClipboard";
-import { formatHistoryTime } from "../utils/pelicanFormatters";
+import {
+  describeProbeDecision,
+  formatProbeCopySummary,
+  formatProbePercent,
+} from "../utils/probeEvaluation";
 import { useProbeTestStore } from "../stores";
 
 const probeStore = useProbeTestStore();
@@ -16,47 +21,53 @@ const props = defineProps<{
 
 const { copied, copy } = useClipboard();
 
-function percentFormat(val: number): string {
-  return `${(val * 100).toFixed(1)}%`;
-}
+const decisionView = computed(() =>
+  props.analysis ? describeProbeDecision(props.analysis) : null
+);
 
 function handleCopyResult(): void {
   if (!props.analysis) return;
-  const item = props.historyItem;
-  const prob = (props.analysis.probability * 100).toFixed(1);
-  const modelName = item?.modelName || props.modelName || "未知模型";
-  const predName =
-    item?.predictionName || props.analysis.prediction_name || props.analysis.prediction;
-  const familyName =
-    item?.familyPredictionName ||
-    props.analysis.family_prediction_name ||
-    props.analysis.family_prediction ||
-    "通用系列";
-  const used = item?.usedOutputs ?? props.analysis.used_outputs;
-  const timeStr = formatHistoryTime(item?.createdAt || Date.now());
-
-  const text = `【模型测试诊断结果】\n调用模型: ${modelName}\n判定模型: ${predName} (${prob}%)\n模型家族: ${familyName}\n有效样本: ${used}/3\n测试时间: ${timeStr}`;
-  copy(text);
+  copy(formatProbeCopySummary(props.analysis, props.historyItem, props.modelName));
 }
 </script>
 
 <template>
   <section
-    v-if="analysis"
+    v-if="analysis && decisionView"
     class="card result-card"
     id="result-section"
   >
     <div class="card-header">
       <div class="header-title-group">
-        <h2 title="仅匹配候选库内已收录模型，未收录模型仍会被归到最相似的现有候选">
+        <h2
+          :title="
+            decisionView.isV6
+              ? '开放集判定：仅当通过全部显著优势阈值时才会给出具体型号'
+              : '仅匹配候选库内已收录模型，未收录模型仍会被归到最相似的现有候选'
+          "
+        >
           探测诊断报告
         </h2>
         <span
+          v-if="!decisionView.isV6"
           class="candidate-scope-badge"
           title="仅匹配候选库内已收录模型，未收录模型仍会被归到最相似的现有候选"
         >
           <Info :size="11" class="badge-icon" />
           <span>仅匹配库内候选</span>
+        </span>
+        <span
+          v-else
+          class="candidate-scope-badge"
+          :class="{ 'is-rejected': !decisionView.accepted }"
+          :title="
+            decisionView.accepted
+              ? '已通过开放集显著优势阈值校验'
+              : decisionView.rejectReason || '未通过开放集显著优势阈值，暂不给出具体型号'
+          "
+        >
+          <Info :size="11" class="badge-icon" />
+          <span>{{ decisionView.operatingPointLabel || "开放集判定" }}</span>
         </span>
       </div>
       <button
@@ -71,8 +82,121 @@ function handleCopyResult(): void {
       </button>
     </div>
 
-    <!-- 胜出模型概览卡片 -->
-    <div class="winner-hero" id="winner-hero">
+    <!-- v6 开放集概览卡片 -->
+    <div
+      v-if="decisionView.isV6"
+      class="winner-hero is-v6"
+      id="winner-hero"
+    >
+      <div
+        class="hero-item"
+        :class="decisionView.accepted ? 'primary' : 'rejected-hero'"
+        :title="
+          decisionView.accepted
+            ? '通过全部开放集显著优势阈值校验的归因模型'
+            : decisionView.rejectReason || '未达到归因阈值，暂不归因'
+        "
+      >
+        <span class="hero-label">归因结论</span>
+        <strong class="hero-val" id="winner-name">
+          {{ decisionView.conclusionTitle }}
+        </strong>
+        <div class="hero-prob-bar">
+          <span
+            v-if="decisionView.accepted"
+            class="hero-prob-text"
+            id="winner-prob"
+          >
+            {{ formatProbePercent(decisionView.topProbability) }} ·
+            {{ analysis.family_prediction_name || analysis.family_prediction }}
+          </span>
+          <span
+            v-else
+            class="hero-reject-text"
+            id="winner-prob"
+          >
+            {{
+              decisionView.failedGateNames.length > 0
+                ? `未通过：${decisionView.failedGateNames.join("、")}`
+                : "未达显著优势阈值"
+            }}
+          </span>
+        </div>
+      </div>
+
+      <div
+        v-if="!decisionView.accepted"
+        class="hero-item"
+        title="库内后验概率最高的候选模型（仅供参考，未通过归因阈值）"
+      >
+        <span class="hero-label">库内首选</span>
+        <strong class="hero-val hero-val-compact">
+          {{ decisionView.topModelName }}
+        </strong>
+        <span class="hero-sub">
+          概率 {{ formatProbePercent(decisionView.topProbability) }}
+        </span>
+      </div>
+
+      <div
+        class="hero-item"
+        title="库内第二高概率候选模型"
+      >
+        <span class="hero-label">库内次选</span>
+        <strong class="hero-val hero-val-compact">
+          {{ decisionView.runnerUpName }}
+        </strong>
+        <span class="hero-sub">
+          {{
+            decisionView.runnerUpProbability !== null
+              ? `概率 ${formatProbePercent(decisionView.runnerUpProbability)}`
+              : "—"
+          }}
+        </span>
+      </div>
+
+      <div
+        class="hero-item"
+        title="开放集下模型不属于当前指纹库（或分布不兼容）的后验概率"
+      >
+        <span class="hero-label">未知来源</span>
+        <strong class="hero-val">
+          {{
+            decisionView.unknownProbability !== null
+              ? formatProbePercent(decisionView.unknownProbability)
+              : "—"
+          }}
+        </strong>
+        <span class="hero-sub">
+          {{
+            decisionView.knownTotalProbability !== null
+              ? `库内合计 ${formatProbePercent(decisionView.knownTotalProbability)}`
+              : `有效样本 ${analysis.used_outputs}/3`
+          }}
+        </span>
+      </div>
+
+      <div
+        v-if="decisionView.accepted"
+        class="hero-item"
+        title="通过长度与有效性阈值校验的有效样本数"
+      >
+        <span class="hero-label">有效探针样本</span>
+        <strong class="hero-val" id="valid-samples">
+          {{ analysis.used_outputs }} / 3
+        </strong>
+        <span class="hero-sub" id="family-prob">
+          家族 {{ formatProbePercent(analysis.family_probability) }}
+        </span>
+      </div>
+    </div>
+
+    <!-- 旧版历史记录闭集概览卡片（完全保持原样） -->
+    <div
+      v-else
+      class="winner-hero"
+      id="winner-hero"
+    >
       <div
         class="hero-item primary"
         title="当前候选库中后验概率最高的匹配模型。仅匹配候选库内已收录模型，未收录模型仍会被归到最相似的现有候选。"
@@ -83,7 +207,7 @@ function handleCopyResult(): void {
         </strong>
         <div class="hero-prob-bar">
           <span class="hero-prob-text" id="winner-prob">
-            全局概率 {{ percentFormat(analysis.probability) }}
+            全局概率 {{ formatProbePercent(analysis.probability) }}
           </span>
         </div>
       </div>
@@ -93,7 +217,7 @@ function handleCopyResult(): void {
           {{ analysis.family_prediction_name || analysis.family_prediction }}
         </strong>
         <span class="hero-sub" id="family-prob">
-          家族综合 {{ percentFormat(analysis.family_probability) }}
+          家族综合 {{ formatProbePercent(analysis.family_probability) }}
         </span>
       </div>
       <div class="hero-item" title="通过长度与有效性阈值校验的有效样本数">
@@ -103,6 +227,36 @@ function handleCopyResult(): void {
         </strong>
         <span class="hero-sub">共 3 题测试</span>
       </div>
+    </div>
+
+    <!-- v6 拒判原因与阈值校验条 -->
+    <div
+      v-if="decisionView.isV6 && (decisionView.gates.length > 0 || decisionView.rejectReason)"
+      class="decision-strip"
+    >
+      <span
+        v-for="gate in decisionView.gates"
+        :key="gate.key"
+        class="gate-pill"
+        :class="gate.passed ? 'passed' : 'failed'"
+        :title="`阈值要求 ≥ ${gate.minimumText}（判定使用未四舍五入原始数值）`"
+      >
+        <span>{{ gate.name }} {{ gate.actualText }}</span>
+        <span class="gate-threshold">/ {{ gate.minimumText }}</span>
+      </span>
+      <span
+        v-if="!decisionView.accepted"
+        class="sample-meta"
+      >
+        有效 {{ analysis.used_outputs }}/3
+      </span>
+      <span
+        v-if="decisionView.rejectReason"
+        class="reject-reason-text"
+        :title="decisionView.rejectReason"
+      >
+        {{ decisionView.rejectReason }}
+      </span>
     </div>
 
     <!-- 诊断详情药丸条 -->
@@ -126,7 +280,11 @@ function handleCopyResult(): void {
           <tr>
             <th style="width: 60px">排序</th>
             <th
-              title="仅匹配候选库内已收录模型，未收录模型仍会被归到最相似的现有候选"
+              :title="
+                decisionView.isV6
+                  ? '仅当通过全部显著优势阈值时才会标记已归因模型'
+                  : '仅匹配候选库内已收录模型，未收录模型仍会被归到最相似的现有候选'
+              "
               class="th-candidate"
             >
               <div class="th-content">
@@ -135,46 +293,63 @@ function handleCopyResult(): void {
               </div>
             </th>
             <th style="width: 130px">家族分类</th>
-            <th style="width: 220px" title="全局归一化后的闭集归因概率">归因概率</th>
+            <th
+              style="width: 220px"
+              :title="
+                decisionView.isV6
+                  ? '开放集归一化概率（含未知来源）'
+                  : '全局归一化后的闭集归因概率'
+              "
+            >
+              归因概率
+            </th>
             <th style="width: 110px" title="特征分布与模型中心相似度">分布相似度</th>
           </tr>
         </thead>
         <tbody id="results-tbody">
           <tr
-            v-for="(item, idx) in analysis.results"
-            :key="item.model"
-            :class="{ 'winner-row': idx === 0 }"
+            v-for="(item, idx) in decisionView.candidateRows"
+            :key="item.key"
+            :class="{
+              'winner-row': item.isAcceptedWinner,
+              'unknown-row': item.isUnknown,
+            }"
           >
             <td>
               <span class="rank-pill">{{ idx + 1 }}</span>
             </td>
             <td>
-              <strong>{{ item.display_name }}</strong>
+              <strong>{{ item.displayName }}</strong>
               <span
-                v-if="idx === 0"
+                v-if="item.isAcceptedWinner"
                 class="badge badge-success"
                 style="margin-left: 6px"
               >
-                最佳归因
+                {{ decisionView.isV6 ? "已归因" : "最佳归因" }}
               </span>
             </td>
             <td>
-              <span class="family-tag">{{ item.family_name }}</span>
+              <span class="family-tag">{{ item.familyName }}</span>
             </td>
             <td>
               <div class="prob-cell">
                 <div class="prob-bar-track">
                   <div
                     class="prob-bar-fill"
-                    :style="{ width: `${(item.probability * 100).toFixed(1)}%` }"
+                    :class="{ 'is-unknown': item.isUnknown }"
+                    :style="{ width: `${Math.min(item.probability * 100, 100).toFixed(1)}%` }"
                   ></div>
                 </div>
-                <span class="prob-val">{{ (item.probability * 100).toFixed(1) }}%</span>
+                <span class="prob-val">{{ formatProbePercent(item.probability) }}</span>
               </div>
             </td>
             <td>
               <span class="similarity-val">
-                {{ percentFormat(item.profile_similarity) }}
+                {{
+                  item.profileSimilarity !== null
+                    ? formatProbePercent(item.profileSimilarity)
+                    : "—"
+                }}
               </span>
             </td>
           </tr>
@@ -213,7 +388,7 @@ function handleCopyResult(): void {
         border: 1px solid rgba(var(--accent-rgb), 0.25);
         color: var(--accent-text);
         cursor: help;
-        line-height: 1.2;
+        line-height: 1;
         transition: all 0.2s ease;
 
         &:hover {
@@ -222,7 +397,14 @@ function handleCopyResult(): void {
           color: var(--accent-text-soft);
         }
 
+        &.is-rejected {
+          background: var(--warning-bg);
+          border-color: rgba(245, 158, 11, 0.35);
+          color: var(--warning-text);
+        }
+
         .badge-icon {
+          display: block;
           flex-shrink: 0;
           opacity: 0.85;
         }
@@ -232,6 +414,8 @@ function handleCopyResult(): void {
     .btn-copy-result {
       width: 24px;
       height: 24px;
+      padding: 0;
+      line-height: 0;
       border-radius: 4px;
       background: var(--overlay-weak);
       border: 1px solid var(--overlay-medium);
@@ -243,6 +427,11 @@ function handleCopyResult(): void {
       opacity: 0.75;
       transition: all 0.18s ease;
 
+      :deep(svg) {
+        display: block;
+        flex-shrink: 0;
+      }
+
       &:hover {
         background: var(--overlay-strong);
         color: var(--text-strong);
@@ -251,8 +440,8 @@ function handleCopyResult(): void {
       }
 
       &.copied {
-        background: rgba(16, 185, 129, 0.15);
-        border-color: rgba(16, 185, 129, 0.35);
+        background: var(--success-bg);
+        border-color: var(--success-border);
         color: var(--success-text);
         opacity: 1;
       }
@@ -265,6 +454,10 @@ function handleCopyResult(): void {
     gap: 8px;
     margin-bottom: 10px;
 
+    &.is-v6 {
+      grid-template-columns: 1.35fr 1fr 1fr 1fr;
+    }
+
     .hero-item {
       background: var(--bg-panel);
       border: 1px solid var(--border-subtle);
@@ -273,6 +466,7 @@ function handleCopyResult(): void {
       display: flex;
       flex-direction: column;
       justify-content: center;
+      min-width: 0;
 
       &.primary {
         background: linear-gradient(135deg, rgba(var(--accent-rgb), 0.15) 0%, rgba(6, 182, 212, 0.08) 100%);
@@ -284,6 +478,15 @@ function handleCopyResult(): void {
           background-clip: text;
           -webkit-background-clip: text;
           -webkit-text-fill-color: transparent;
+        }
+      }
+
+      &.rejected-hero {
+        background: var(--warning-bg);
+        border-color: rgba(245, 158, 11, 0.35);
+
+        .hero-val {
+          color: var(--warning-text);
         }
       }
 
@@ -299,19 +502,87 @@ function handleCopyResult(): void {
         font-weight: 700;
         color: var(--text-strong);
         line-height: 1.2;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+
+        &.hero-val-compact {
+          font-size: 15px;
+        }
       }
 
       .hero-sub {
         font-size: 12px;
         color: var(--text-secondary);
         margin-top: 2px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
       }
 
       .hero-prob-text {
         font-size: 12px;
         font-weight: 600;
-        color: var(--success);
+        color: var(--success-text);
       }
+
+      .hero-reject-text {
+        font-size: 11.5px;
+        font-weight: 500;
+        color: var(--warning-text);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+    }
+  }
+
+  .decision-strip {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 8px;
+
+    .gate-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      height: 20px;
+      padding: 0 7px;
+      border-radius: var(--radius-sm);
+      font-size: 11px;
+      line-height: 1;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      border: 1px solid var(--border-subtle);
+
+      &.passed {
+        background: var(--success-bg);
+        border-color: var(--success-border);
+        color: var(--success-text);
+      }
+
+      &.failed {
+        background: var(--warning-bg);
+        border-color: rgba(245, 158, 11, 0.35);
+        color: var(--warning-text);
+      }
+
+      .gate-threshold {
+        opacity: 0.72;
+      }
+    }
+
+    .sample-meta {
+      font-size: 11px;
+      color: var(--text-muted);
+      line-height: 1;
+    }
+
+    .reject-reason-text {
+      font-size: 11.5px;
+      color: var(--text-secondary);
+      line-height: 1.3;
     }
   }
 
@@ -343,10 +614,9 @@ function handleCopyResult(): void {
         }
       }
 
-
       &.accepted {
         background: var(--success-bg);
-        border: 1px solid rgba(16, 185, 129, 0.3);
+        border: 1px solid var(--success-border);
         color: var(--success-text);
       }
 
@@ -386,6 +656,8 @@ function handleCopyResult(): void {
             gap: 4px;
 
             .th-hint-icon {
+              display: block;
+              flex-shrink: 0;
               opacity: 0.55;
               transition: opacity 0.15s ease, color 0.15s ease;
             }
@@ -393,7 +665,7 @@ function handleCopyResult(): void {
 
           &:hover .th-hint-icon {
             opacity: 1;
-            color: var(--accent);
+            color: var(--accent-primary);
           }
         }
       }
@@ -419,7 +691,20 @@ function handleCopyResult(): void {
           }
 
           .prob-val {
-            color: var(--success);
+            color: var(--success-text);
+          }
+        }
+
+        &.unknown-row {
+          background: var(--overlay-weak);
+          color: var(--text-secondary);
+
+          td {
+            color: var(--text-secondary);
+          }
+
+          .prob-val {
+            color: var(--warning-text);
           }
         }
       }
@@ -462,6 +747,11 @@ function handleCopyResult(): void {
             height: 100%;
             border-radius: 9999px;
             background: var(--accent-gradient);
+
+            &.is-unknown {
+              background: var(--warning);
+              opacity: 0.78;
+            }
           }
         }
 
@@ -479,6 +769,12 @@ function handleCopyResult(): void {
         font-size: 12px;
       }
     }
+  }
+}
+
+@media (max-width: 680px) {
+  .result-card .winner-hero.is-v6 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 </style>

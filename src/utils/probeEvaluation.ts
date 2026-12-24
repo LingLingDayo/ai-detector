@@ -11,7 +11,332 @@ import {
   type GlobalAnalysisResult,
 } from "./fingerprint";
 import type { SingleProbeResult } from "../services/probeRunner";
-import { maskApiKey } from "./pelicanFormatters";
+import { formatHistoryTime, maskApiKey } from "./pelicanFormatters";
+
+export interface ProbeDecisionGate {
+  key: "tau_abs" | "dom_rival" | "dom_u";
+  name: string;
+  actualText: string;
+  minimumText: string;
+  passed: boolean;
+}
+
+export interface ProbeCandidateRow {
+  key: string;
+  model: string | null;
+  displayName: string;
+  familyName: string;
+  probability: number;
+  profileSimilarity: number | null;
+  isUnknown: boolean;
+  isAcceptedWinner: boolean;
+}
+
+export interface ProbeDecisionView {
+  isV6: boolean;
+  accepted: boolean;
+  conclusionTitle: string;
+  operatingPointLabel: string;
+  topModelName: string;
+  topProbability: number;
+  runnerUpName: string;
+  runnerUpProbability: number | null;
+  unknownProbability: number | null;
+  knownTotalProbability: number | null;
+  rivalDominanceRatio: number | null;
+  unknownDominanceRatio: number | null;
+  rejectReason: string | null;
+  gates: ProbeDecisionGate[];
+  failedGateNames: string[];
+  candidateRows: ProbeCandidateRow[];
+}
+
+const OPERATING_POINT_LABELS: Record<string, string> = {
+  relaxed: "宽松召回档",
+  default: "默认平衡档",
+  strict: "严格高精档",
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function readFiniteNumber(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  return null;
+}
+
+export function formatProbePercent(val: number): string {
+  return `${(val * 100).toFixed(1)}%`;
+}
+
+export function formatDominanceRatio(val: number): string {
+  return val >= 1000 ? "≥ 1000×" : `${val.toFixed(3)}×`;
+}
+
+export function formatBankBuiltDate(builtAt?: string): string {
+  if (!builtAt) return "";
+  const match = builtAt.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (match) {
+    return `${match[1]}.${match[2]}.${match[3]}`;
+  }
+  const timestamp = Date.parse(builtAt);
+  if (!Number.isFinite(timestamp)) return builtAt;
+  const date = new Date(timestamp);
+  const pad = (n: number) => (n < 10 ? `0${n}` : `${n}`);
+  return `${date.getFullYear()}.${pad(date.getMonth() + 1)}.${pad(date.getDate())}`;
+}
+
+function resolveOperatingPointLabel(analysis: GlobalAnalysisResult): string {
+  const opKey = analysis.operating_point;
+  if (!opKey) return "";
+  const opPoints: unknown = analysis.operating_points;
+  if (isRecord(opPoints) && Object.prototype.hasOwnProperty.call(opPoints, opKey)) {
+    const entry = opPoints[opKey];
+    if (isRecord(entry) && typeof entry.label === "string" && entry.label.trim()) {
+      return entry.label.trim();
+    }
+  }
+  return Object.prototype.hasOwnProperty.call(OPERATING_POINT_LABELS, opKey)
+    ? OPERATING_POINT_LABELS[opKey]
+    : opKey;
+}
+
+function resolveRunnerUp(analysis: GlobalAnalysisResult): {
+  name: string;
+  probability: number | null;
+} {
+  const results = analysis.results || [];
+  const raw = analysis.runner_up_candidate;
+  const explicitProb = readFiniteNumber(analysis.runner_up_probability);
+
+  if (isRecord(raw)) {
+    const modelId = typeof raw.model === "string" ? raw.model : null;
+    const matched = modelId ? results.find((r) => r.model === modelId) : undefined;
+    const name =
+      (typeof raw.model_name === "string" && raw.model_name.trim()) ||
+      matched?.display_name ||
+      modelId ||
+      "—";
+    const probability = explicitProb ?? readFiniteNumber(raw.probability);
+    return { name, probability };
+  }
+
+  if (typeof raw === "string" && raw.trim()) {
+    const matched = results.find((r) => r.model === raw);
+    return {
+      name: matched?.display_name || raw,
+      probability: explicitProb ?? results[1]?.probability ?? null,
+    };
+  }
+
+  const fallback = results[1];
+  return {
+    name: fallback?.display_name || "—",
+    probability: explicitProb ?? fallback?.probability ?? null,
+  };
+}
+
+function resolveDecisionGates(analysis: GlobalAnalysisResult): ProbeDecisionGate[] {
+  const thresholds = isRecord(analysis.thresholds) ? analysis.thresholds : null;
+  if (!thresholds) return [];
+
+  const checks = isRecord(analysis.decision_checks) ? analysis.decision_checks : null;
+  const specs: Array<{
+    key: "tau_abs" | "dom_rival" | "dom_u";
+    name: string;
+    value: number | null;
+    format: (v: number) => string;
+  }> = [
+    {
+      key: "tau_abs",
+      name: "首选概率",
+      value: readFiniteNumber(analysis.probability),
+      format: formatProbePercent,
+    },
+    {
+      key: "dom_rival",
+      name: "首选 / 次选",
+      value: readFiniteNumber(analysis.rival_dominance_ratio),
+      format: formatDominanceRatio,
+    },
+    {
+      key: "dom_u",
+      name: "首选 / 未知",
+      value: readFiniteNumber(analysis.unknown_dominance_ratio),
+      format: formatDominanceRatio,
+    },
+  ];
+
+  const gates: ProbeDecisionGate[] = [];
+  for (const spec of specs) {
+    const threshold = readFiniteNumber(thresholds[spec.key]);
+    if (threshold === null || spec.value === null) continue;
+    const explicitPass = checks ? checks[spec.key] : undefined;
+    const passed =
+      typeof explicitPass === "boolean" ? explicitPass : spec.value >= threshold;
+    const minimumText = spec.format(threshold);
+    const display = spec.format(spec.value);
+    const actualText =
+      !passed && display === minimumText ? `略低于 ${minimumText}` : display;
+    gates.push({
+      key: spec.key,
+      name: spec.name,
+      actualText,
+      minimumText,
+      passed,
+    });
+  }
+  return gates;
+}
+
+export function describeProbeDecision(
+  analysis: GlobalAnalysisResult
+): ProbeDecisionView {
+  const results = analysis.results || [];
+  const topModelName = analysis.prediction_name || analysis.prediction;
+  const isV6 = analysis.decision === "accept" || analysis.decision === "reject";
+
+  if (!isV6) {
+    return {
+      isV6: false,
+      accepted: true,
+      conclusionTitle: topModelName,
+      operatingPointLabel: "",
+      topModelName,
+      topProbability: analysis.probability,
+      runnerUpName: results[1]?.display_name || "—",
+      runnerUpProbability: results[1]?.probability ?? null,
+      unknownProbability: null,
+      knownTotalProbability: null,
+      rivalDominanceRatio: null,
+      unknownDominanceRatio: null,
+      rejectReason: null,
+      gates: [],
+      failedGateNames: [],
+      candidateRows: results.map((item, idx) => ({
+        key: item.model,
+        model: item.model,
+        displayName: item.display_name,
+        familyName: item.family_name,
+        probability: item.probability,
+        profileSimilarity: item.profile_similarity,
+        isUnknown: false,
+        isAcceptedWinner: idx === 0,
+      })),
+    };
+  }
+
+  const accepted =
+    analysis.decision === "accept" && Boolean(analysis.accepted_model);
+  const conclusionTitle = accepted
+    ? analysis.accepted_model_name || topModelName
+    : "暂不归因";
+  const unknownProbability = readFiniteNumber(analysis.unknown_probability);
+  const knownTotalProbability =
+    readFiniteNumber(analysis.known_total_probability) ??
+    (unknownProbability !== null ? Math.max(0, 1 - unknownProbability) : null);
+  const runnerUp = resolveRunnerUp(analysis);
+  const gates = resolveDecisionGates(analysis);
+  const failedGateNames = gates.filter((g) => !g.passed).map((g) => g.name);
+
+  const candidateRows: ProbeCandidateRow[] = results.map((item) => ({
+    key: item.model,
+    model: item.model,
+    displayName: item.display_name,
+    familyName: item.family_name,
+    probability: item.probability,
+    profileSimilarity: item.profile_similarity,
+    isUnknown: false,
+    isAcceptedWinner: accepted && item.model === analysis.accepted_model,
+  }));
+
+  if (unknownProbability !== null) {
+    candidateRows.push({
+      key: "__unknown__",
+      model: null,
+      displayName: "未知来源",
+      familyName: "—",
+      probability: unknownProbability,
+      profileSimilarity: null,
+      isUnknown: true,
+      isAcceptedWinner: false,
+    });
+    candidateRows.sort((a, b) => b.probability - a.probability);
+  }
+
+  return {
+    isV6: true,
+    accepted,
+    conclusionTitle,
+    operatingPointLabel: resolveOperatingPointLabel(analysis),
+    topModelName,
+    topProbability: analysis.probability,
+    runnerUpName: runnerUp.name,
+    runnerUpProbability: runnerUp.probability,
+    unknownProbability,
+    knownTotalProbability,
+    rivalDominanceRatio: readFiniteNumber(analysis.rival_dominance_ratio),
+    unknownDominanceRatio: readFiniteNumber(analysis.unknown_dominance_ratio),
+    rejectReason: !accepted ? analysis.reject_reason_zh || null : null,
+    gates,
+    failedGateNames,
+    candidateRows,
+  };
+}
+
+export function formatProbeCopySummary(
+  analysis: GlobalAnalysisResult,
+  historyItem?: ProbeHistoryItem | null,
+  fallbackModelName?: string
+): string {
+  const view = describeProbeDecision(analysis);
+  const modelName = historyItem?.modelName || fallbackModelName || "未知模型";
+  const familyName =
+    historyItem?.familyPredictionName ||
+    analysis.family_prediction_name ||
+    analysis.family_prediction ||
+    "通用系列";
+  const used = historyItem?.usedOutputs ?? analysis.used_outputs;
+  const timeStr = formatHistoryTime(historyItem?.createdAt || Date.now());
+
+  if (!view.isV6) {
+    const predName =
+      historyItem?.predictionName ||
+      analysis.prediction_name ||
+      analysis.prediction;
+    const prob = (analysis.probability * 100).toFixed(1);
+    return `【模型测试诊断结果】\n调用模型: ${modelName}\n判定模型: ${predName} (${prob}%)\n模型家族: ${familyName}\n有效样本: ${used}/3\n测试时间: ${timeStr}`;
+  }
+
+  const lines = [
+    "【模型测试诊断结果】",
+    `调用模型: ${modelName}`,
+    view.operatingPointLabel
+      ? `归因结论: ${view.conclusionTitle} (${view.operatingPointLabel})`
+      : `归因结论: ${view.conclusionTitle}`,
+    `库内首选: ${view.topModelName} (${formatProbePercent(view.topProbability)})`,
+    `库内次选: ${view.runnerUpName}${view.runnerUpProbability !== null ? ` (${formatProbePercent(view.runnerUpProbability)})` : ""}`,
+  ];
+
+  if (view.unknownProbability !== null) {
+    lines.push(`未知来源: ${formatProbePercent(view.unknownProbability)}`);
+  }
+  if (view.accepted) {
+    lines.push(`模型家族: ${familyName}`);
+  }
+  if (view.rejectReason) {
+    lines.push(`拒判原因: ${view.rejectReason}`);
+  }
+  for (const gate of view.gates) {
+    lines.push(
+      `${gate.name}: ${gate.actualText}（阈值 ≥ ${gate.minimumText}，${gate.passed ? "通过" : "未通过"}）`
+    );
+  }
+  lines.push(`有效样本: ${used}/3`);
+  lines.push(`测试时间: ${timeStr}`);
+  return lines.join("\n");
+}
 
 export function createInitialSteps(challenges: Challenge[]): ProbeStepItem[] {
   return challenges.map((ch, idx) => ({

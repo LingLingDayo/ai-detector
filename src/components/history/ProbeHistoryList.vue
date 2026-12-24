@@ -1,7 +1,14 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import type { ProbeHistoryItem } from "../../types";
+import type { GlobalAnalysisResult } from "../../utils/fingerprint";
 import { formatHistoryTime } from "../../utils/pelicanFormatters";
+import {
+  describeProbeDecision,
+  formatProbeCopySummary,
+  formatProbePercent,
+  type ProbeDecisionView,
+} from "../../utils/probeEvaluation";
 import { Info, Copy, X } from "@lucide/vue";
 import { useClipboard } from "../../composables/useClipboard";
 import { useToast } from "../../composables/useToast";
@@ -70,9 +77,75 @@ function handleTogglePin(id: string, e: Event): void {
   togglePin(id, e);
 }
 
+function extractAnalysis(item: ProbeHistoryItem): GlobalAnalysisResult | null {
+  const raw = item.fullAnalysis;
+  if (!raw || typeof raw !== "object" || !("prediction" in raw) || !("results" in raw)) {
+    return null;
+  }
+  return raw as GlobalAnalysisResult;
+}
+
+const decisionViewMap = computed(() => {
+  const map = new Map<string, ProbeDecisionView>();
+  for (const item of props.probeList) {
+    const analysis = extractAnalysis(item);
+    if (analysis) {
+      map.set(item.id, describeProbeDecision(analysis));
+    }
+  }
+  return map;
+});
+
+function getDecisionView(item: ProbeHistoryItem): ProbeDecisionView | null {
+  return decisionViewMap.value.get(item.id) ?? null;
+}
+
+function isRejected(item: ProbeHistoryItem): boolean {
+  const view = getDecisionView(item);
+  return Boolean(view?.isV6 && !view.accepted);
+}
+
+function getDisplayPrediction(item: ProbeHistoryItem): string {
+  const view = getDecisionView(item);
+  if (view?.isV6) return view.conclusionTitle;
+  return item.predictionName;
+}
+
+function getPredictionTitle(item: ProbeHistoryItem): string {
+  const view = getDecisionView(item);
+  if (!view?.isV6) {
+    return `判定真身: ${item.predictionName}（仅匹配候选库内已收录模型，未收录模型仍会被归到最相似的现有候选）`;
+  }
+  if (view.accepted) {
+    const opSuffix = view.operatingPointLabel ? `（${view.operatingPointLabel}）` : "";
+    return `已归因: ${view.conclusionTitle}${opSuffix}`;
+  }
+  const reasonSuffix = view.rejectReason ? `：${view.rejectReason}` : "";
+  return `暂不归因${reasonSuffix}（库内首选 ${view.topModelName} ${formatProb(view.topProbability)}）`;
+}
+
+function getProbTagText(item: ProbeHistoryItem): string {
+  const view = getDecisionView(item);
+  if (view?.isV6 && !view.accepted && view.unknownProbability !== null) {
+    return `未知 ${formatProbePercent(view.unknownProbability)}`;
+  }
+  return formatProb(item.probability);
+}
+
+function getItemProbBadgeClass(item: ProbeHistoryItem): string {
+  if (isRejected(item)) return "prob-low";
+  return getProbBadgeClass(item.probability);
+}
+
 async function handleCopyProbeSummary(item: ProbeHistoryItem): Promise<void> {
-  const prob = (item.probability * 100).toFixed(1);
-  const text = `【模型测试诊断结果】\n调用模型: ${item.modelName}\n判定模型: ${item.predictionName} (${prob}%)\n模型家族: ${item.familyPredictionName || "通用系列"}\n有效样本: ${item.usedOutputs}/3\n测试时间: ${formatHistoryTime(item.createdAt)}`;
+  const analysis = extractAnalysis(item);
+  let text: string;
+  if (analysis) {
+    text = formatProbeCopySummary(analysis, item, item.modelName);
+  } else {
+    const prob = (item.probability * 100).toFixed(1);
+    text = `【模型测试诊断结果】\n调用模型: ${item.modelName}\n判定模型: ${item.predictionName} (${prob}%)\n模型家族: ${item.familyPredictionName || "通用系列"}\n有效样本: ${item.usedOutputs}/3\n测试时间: ${formatHistoryTime(item.createdAt)}`;
+  }
   const copied = await copyText(text);
   showToast(
     copied
@@ -114,18 +187,29 @@ function getProbBadgeClass(prob: number | undefined): string {
         @click="handleApply(item)"
         title="点击将此诊断结果载入主界面查看"
       >
-        <!-- 左侧核心结果：调用模型 -> 判定真身 -->
+        <!-- 左侧核心结果：调用模型 -> 判定真身 / 归因结论 -->
         <div class="probe-row-main">
           <span class="call-name" :title="`调用模型: ${item.modelName}`">{{ item.modelName }}</span>
           <span class="row-arrow">→</span>
-          <span class="pred-name" :title="`判定真身: ${item.predictionName}（仅匹配候选库内已收录模型，未收录模型仍会被归到最相似的现有候选）`">{{ item.predictionName }}</span>
-          <span v-if="item.familyPredictionName" class="family-tag">{{ item.familyPredictionName }}</span>
+          <span
+            class="pred-name"
+            :class="{ 'is-rejected': isRejected(item) }"
+            :title="getPredictionTitle(item)"
+          >
+            {{ getDisplayPrediction(item) }}
+          </span>
+          <span
+            v-if="!isRejected(item) && item.familyPredictionName"
+            class="family-tag"
+          >
+            {{ item.familyPredictionName }}
+          </span>
         </div>
 
         <!-- 右侧信息与操作：置信度、时间、详情 hover 浮层、复制、删除 -->
         <div class="probe-row-meta" @click.stop>
-          <span class="prob-tag" :class="getProbBadgeClass(item.probability)">
-            {{ formatProb(item.probability) }}
+          <span class="prob-tag" :class="getItemProbBadgeClass(item)">
+            {{ getProbTagText(item) }}
           </span>
           <span class="time-tag">{{ formatHistoryTime(item.createdAt) }}</span>
 
@@ -274,6 +358,10 @@ function getProbBadgeClass(prob: number | undefined): string {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+
+      &.is-rejected {
+        color: var(--warning-text);
+      }
     }
 
     .family-tag {

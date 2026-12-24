@@ -14,14 +14,16 @@ import {
 import SegmentedControl from "../common/SegmentedControl.vue";
 import SettingsField from "./SettingsField.vue";
 import { aboutPage } from "../../settings/about";
-import { useUpdaterStore } from "../../stores";
+import { useProbeTestStore, useUpdaterStore } from "../../stores";
 import { APP_VERSION, GITHUB_RELEASES_URL, GITHUB_REPO_URL } from "../../constants";
 import { isTauriApp, openExternalUrl } from "../../services/api";
 import { formatHistoryTime } from "../../utils/pelicanFormatters";
+import { formatBankBuiltDate } from "../../utils/probeEvaluation";
 import { DEFAULT_DEV_UPDATE_ENDPOINT } from "../../utils/updaterDevMock";
 import type { AppInstallKind } from "../../services/updater";
 
 const updaterStore = useUpdaterStore();
+const probeStore = useProbeTestStore();
 const isDev = import.meta.env.DEV;
 const isDesktop = isTauriApp();
 const devInstallKind = ref<AppInstallKind>("portable");
@@ -50,6 +52,45 @@ const lastCheckedText = computed(() => {
   if (!updaterStore.lastCheckedAt) return "";
   return formatHistoryTime(updaterStore.lastCheckedAt);
 });
+
+const bankSourceLabel = computed(() =>
+  probeStore.activeBankSource === "remote" ? "远端" : "内置"
+);
+
+const bankBuiltDateText = computed(() =>
+  formatBankBuiltDate(probeStore.activeBankBuiltAt)
+);
+
+const bankUpdateHint = computed(() => {
+  const info = probeStore.fingerprintUpdateInfo;
+  if (!probeStore.hasFingerprintUpdate || !info) return "";
+  const parts: string[] = [];
+  const dateText = formatBankBuiltDate(info.builtAt);
+  if (dateText) parts.push(dateText);
+  parts.push(`${info.modelCount} 个模型`);
+  if (info.addedModels.length > 0) parts.push(`新增 ${info.addedModels.length}`);
+  if (info.removedModels.length > 0) parts.push(`移除 ${info.removedModels.length}`);
+  return `发现更新 · ${parts.join(" · ")}`;
+});
+
+const isBankActionDisabled = computed(
+  () =>
+    probeStore.isCheckingFingerprintUpdate ||
+    probeStore.isUpdatingFingerprint ||
+    probeStore.isRunning
+);
+
+function handleCheckBankUpdate(): void {
+  void probeStore.checkFingerprintUpdateManual();
+}
+
+function handleApplyBankUpdate(): void {
+  void probeStore.handleUpdateFingerprint();
+}
+
+function handleResetBank(): void {
+  void probeStore.handleResetFingerprintBank();
+}
 
 function handleCheckUpdate(): void {
   void updaterStore.checkForUpdate({ silent: false });
@@ -180,6 +221,90 @@ onMounted(() => {
           :key="field.key"
           :field="field"
         />
+      </div>
+    </section>
+
+    <!-- 模型指纹库 -->
+    <section class="about-section">
+      <header class="section-head">
+        <h4>模型指纹库</h4>
+      </header>
+
+      <div class="bank-card">
+        <div class="bank-meta">
+          <div class="bank-summary-line">
+            <span
+              class="bank-source-badge"
+              :class="{ 'is-remote': probeStore.activeBankSource === 'remote' }"
+            >
+              {{ bankSourceLabel }}
+            </span>
+            <span class="bank-stat">{{ probeStore.totalBankModelsCount }} 个模型</span>
+            <template v-if="bankBuiltDateText">
+              <span class="meta-dot">·</span>
+              <span class="bank-date version-mono">{{ bankBuiltDateText }}</span>
+            </template>
+          </div>
+          <div
+            v-if="probeStore.fingerprintUpdateError"
+            class="bank-inline-error"
+            :title="probeStore.fingerprintUpdateError"
+          >
+            <AlertTriangle :size="12" />
+            <span>{{ probeStore.fingerprintUpdateError }}</span>
+          </div>
+          <div
+            v-else-if="bankUpdateHint"
+            class="bank-inline-update"
+            :title="probeStore.fingerprintUpdateInfo?.addedModels.join('、') || bankUpdateHint"
+          >
+            <Sparkles :size="12" />
+            <span>{{ bankUpdateHint }}</span>
+          </div>
+        </div>
+
+        <div class="bank-actions">
+          <button
+            type="button"
+            class="link-btn"
+            :disabled="probeStore.isCheckingFingerprintUpdate || probeStore.isUpdatingFingerprint"
+            @click="handleCheckBankUpdate"
+          >
+            <RefreshCw
+              :size="12"
+              :class="{ 'is-spinning': probeStore.isCheckingFingerprintUpdate }"
+            />
+            <span>{{ probeStore.isCheckingFingerprintUpdate ? "检查中..." : "检查更新" }}</span>
+          </button>
+          <button
+            v-if="probeStore.hasFingerprintUpdate"
+            type="button"
+            class="link-btn bank-update-btn"
+            :disabled="isBankActionDisabled"
+            @click="handleApplyBankUpdate"
+          >
+            <Download
+              v-if="!probeStore.isUpdatingFingerprint"
+              :size="12"
+            />
+            <RefreshCw
+              v-else
+              :size="12"
+              class="is-spinning"
+            />
+            <span>{{ probeStore.isUpdatingFingerprint ? "更新中..." : "立即更新" }}</span>
+          </button>
+          <button
+            v-if="probeStore.activeBankSource === 'remote'"
+            type="button"
+            class="link-btn"
+            :disabled="isBankActionDisabled"
+            @click="handleResetBank"
+          >
+            <RotateCcw :size="12" />
+            <span>恢复内置</span>
+          </button>
+        </div>
       </div>
     </section>
 
@@ -495,6 +620,129 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.bank-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+}
+
+.bank-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+}
+
+.bank-summary-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.2;
+  color: var(--text-secondary);
+}
+
+.bank-source-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  background: var(--bg-control);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  flex-shrink: 0;
+
+  &.is-remote {
+    background: rgba(var(--accent-rgb), 0.14);
+    border-color: rgba(var(--accent-rgb), 0.35);
+    color: var(--accent-text);
+  }
+}
+
+.bank-stat {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.bank-date {
+  color: var(--text-muted);
+}
+
+.bank-inline-error,
+.bank-inline-update {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 11.5px;
+  line-height: 1.25;
+
+  :deep(svg) {
+    display: block;
+    flex-shrink: 0;
+  }
+
+  span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.bank-inline-error {
+  color: var(--danger-text);
+}
+
+.bank-inline-update {
+  color: var(--accent-text);
+}
+
+.bank-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+
+  .is-spinning {
+    animation: spin 0.9s linear infinite;
+  }
+}
+
+.bank-update-btn {
+  background: rgba(var(--accent-rgb), 0.14);
+  border-color: rgba(var(--accent-rgb), 0.38);
+  color: var(--accent-text);
+
+  &:hover:not(:disabled) {
+    background: rgba(var(--accent-rgb), 0.22);
+    border-color: rgba(var(--accent-rgb), 0.55);
+    color: var(--accent-text-soft);
+  }
+}
+
+@media (max-width: 560px) {
+  .bank-card {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .bank-actions {
+    justify-content: flex-start;
+  }
 }
 
 .links-row {
